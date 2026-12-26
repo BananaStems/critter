@@ -1,0 +1,12 @@
+- The AI still sees what was said in the chat before.
+- The proxy company can see which sites are visited, knows who paid, and
+  may keep records.
+- The proxy's user name, password and the site names travel unencrypted.
+  Straight: the home network and the internet provider can read them.
+  With Tor first: the last Tor relay's operator can, and could use the
+  proxy in your name, but does not learn your home IP address.
+- With Tor first: UDP goes straight to the proxy company, as Tor carries
+  none. Its first use shows the company your home IP address, under the
+  same login as the sites, so it can tie the two together.
+- Many proxy companies forbid scanning and security testing without
+  written permission.

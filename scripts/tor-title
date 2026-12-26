@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Prints the Terminal window title: "critter · Proxy · <label>" or "critter · Tor + Proxy · <label>" with the proxy on (its address would need a website), else "critter · Tor ✓ <exit ip> · <label>". No address until this session's route (CRITTER_ROUTE) has one; ✗ when Tor is not connected.
+case "${CRITTER_NET:-}" in proxy) echo "critter · Proxy · ${1:-kit}"; exit ;; tor-proxy) echo "critter · Tor + Proxy · ${1:-kit}"; exit ;; esac
+TOR_CHECK="${TOR_CHECK:-$(dirname "$0")/tor-check}"
+"$TOR_CHECK" status >/dev/null 2>&1 || { echo "critter · Tor ✗ · ${1:-kit}"; exit; }
+ip=""; [ -z "${CRITTER_ROUTE:-}" ] || ip=$("$TOR_CHECK" exit 2>/dev/null) || ip=""
+echo "critter · Tor ✓${ip:+ $ip} · ${1:-kit}"

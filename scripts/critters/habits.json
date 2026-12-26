@@ -1,0 +1,18 @@
+{
+  "tools": {"read": "Scout", "glob": "Scout", "grep": "Scout", "webfetch": "Scout", "websearch": "Scout", "brain_search": "Scout", "browser_*": "Scout", "edit": "Maker", "write": "Maker"},
+  "programs": {
+    "ls": "Scout", "cat": "Scout", "head": "Scout", "tail": "Scout", "less": "Scout", "rg": "Scout", "grep": "Scout", "find": "Scout", "fd": "Scout", "tree": "Scout",
+    "stat": "Scout", "file": "Scout", "wc": "Scout", "diff": "Scout", "curl": "Scout", "wget": "Scout", "dig": "Scout", "host": "Scout", "whois": "Scout",
+    "nslookup": "Scout", "ping": "Scout", "nmap": "Scout", "nc": "Scout", "jq": "Scout", "sqlite3": "Scout",
+    "git log": "Scout", "git show": "Scout", "git diff": "Scout", "git status": "Scout", "git blame": "Scout",
+    "python": "Maker", "python3": "Maker", "node": "Maker", "bun": "Maker", "npm": "Maker", "npx": "Maker", "pnpm": "Maker", "yarn": "Maker", "pip": "Maker",
+    "make": "Maker", "cmake": "Maker", "cargo": "Maker", "go": "Maker", "gcc": "Maker", "clang": "Maker", "swift": "Maker", "swiftc": "Maker", "javac": "Maker",
+    "java": "Maker", "ruby": "Maker", "perl": "Maker", "php": "Maker", "tsc": "Maker", "pytest": "Maker", "jest": "Maker", "mkdir": "Maker", "touch": "Maker",
+    "chmod": "Maker", "sed": "Maker", "awk": "Maker", "patch": "Maker",
+    "git add": "Maker", "git commit": "Maker", "git init": "Maker", "git apply": "Maker",
+    "pandoc": "Keeper", "textutil": "Keeper", "mv": "Keeper", "cp": "Keeper", "zip": "Keeper", "unzip": "Keeper", "tar": "Keeper"
+  },
+  "documents": [".md", ".txt", ".docx", ".pdf", ".csv", ".xlsx"],
+  "lead": "^\\s*(?:#[^\\n]*(?:\\n\\s*|$)|\\(\\s*|(?:cd|source|\\.)\\s+(?:'[^']*'|\"[^\"]*\"|[^\\s;&]+)[ \\t]*(?:&&|;|\\n)\\s*|set\\s+[-+][^\\n;&]*[ \\t]*(?:&&|;|\\n)\\s*|export\\s+[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"[^\"]*\"|[^\\s;&]*)[ \\t]*(?:&&|;|\\n)\\s*|[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"[^\"]*\"|[^\\s;&]*)(?:\\s+|[ \\t]*(?:&&|;)\\s*)|(?:sudo|env|time|timeout\\s+\\S+)\\s+)*(?:[^\\s/]*/)*",
+  "test": "^(?:(?:pytest|jest)(?![^\\s)])|(?:npm|pnpm|yarn|bun|cargo|go|make|swift)\\s+(?:run\\s+)?test(?![^\\s)])|python[\\d.]*\\s+-m\\s+(?:pytest|unittest)(?![^\\s)])|(?:python[\\d.]*|node|bun|npx|ruby|perl|php|java|swift)\\s+(?:-\\S+\\s+)*(?:[^\\s/]*/)*(?=[^\\s/]*(?:test|spec))[^\\s/]+(?![^\\s)]))"
+}

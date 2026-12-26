@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Prints every TCP port a program listens on, one per line, but for those given: scripts/busy-ports [port...].
+agent.sh closes them to a Tor session. By trying each port, as netstat finds nothing when some Pythons start it, and lsof leaves out
+what other users run (a VPN's proxy, for example). About 2 seconds.
+shortcut: from 49152 on, a program that listens only on this Mac's network address is missed; ask lsof as well if one turns up."""
+import socket, sys
+
+INET, INET6 = socket.AF_INET, socket.AF_INET6
+
+
+def taken(family, port):
+    with socket.socket(family) as s:
+        if family == INET6: s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        try: s.bind(("", port))
+        except OSError: return True
+
+
+def answers(family, port):
+    """From 49152 on, most ports in use are the near end of a connection, and closing those would hit the AI's own test servers."""
+    with socket.socket(family) as s:
+        s.settimeout(1)
+        return s.connect_ex(("127.0.0.1" if family == INET else "::1", port)) == 0
+
+
+for port in range(1, 65536):
+    if str(port) not in sys.argv[1:] and any(taken(f, port) and (port < 49152 or answers(f, port)) for f in (INET, INET6)): print(port)

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Local model only: with the server down OpenCode would otherwise fall back to its hosted free models.
+  "model": "llamacpp/qwen4-heretic",
+  "small_model": "llamacpp/qwen4-heretic",
+  "enabled_providers": ["llamacpp"],
+  "share": "disabled",
+  "plugins": ["./scripts/session-start", "./scripts/brain-search"],
+  "providers": {
+    "llamacpp": {
+      "name": "llama.cpp (local)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:8080/v1" },
+      "models": {
+        "qwen4-heretic": {
+          "name": "Qwen4 35B Swift Heretic",
+          "limit": { "context": 262144, "output": 32768 }
+        }
+      }
+    }
+  },
+  // buffer: summarised at 200,000 tokens; agent.sh sets 26,000 where the context is smaller (26k covers the longest reply,
+  // 8k thinking + answer, 24.5k cap). The sidebar has the same rule: scripts/opencode/plugins/critter-status/tui.tsx.
+  "compaction": { "auto": true, "buffer": 62144, "keep": { "tokens": 20000 } },
+  // --auto approves everything except these. Shell matching is best effort (docs), so this is a guard, not a sandbox.
+  "permissions": [
+    { "action": "external_directory", "resource": "*", "effect": "deny" },
+    // The rules browse with critter's own browser only. A denied tool also leaves the prompt.
+    { "action": "webfetch", "resource": "*", "effect": "deny" },
+    { "action": "websearch", "resource": "*", "effect": "deny" },
+    // The security skills' list is over half of a session's start. scripts/agent.sh allows them in projects with pentest in the name.
+    { "action": "skill", "resource": "offensive-*", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "sudo *", "effect": "deny" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
+    // Skipping the brain commit check; an agent did this once when the check was broken.
+    { "action": "shell", "resource": "*--no-verify*", "effect": "deny" }
+  ]
+}

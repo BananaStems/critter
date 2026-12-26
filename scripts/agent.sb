@@ -1,0 +1,187 @@
+(version 1)
+(allow default)
+; Params: ROOT (kit), UP (regex of ROOT's parent folders), HOME, PROJ (project folder, or /nonexistent-project in kit mode),
+; KITW (ROOT in kit mode, /nonexistent-kit in project mode),
+; PTMP, UTMP, OCHOME (project mode: /private/tmp, the user's temp and cache folders, HOME; kit mode: /nonexistent-*),
+; OTHER, OTHER2 to OTHER6 (the folders of the chat lists that this session does not use, out of four: ordinary, Tor, proxy, both),
+; MARK (a made-up service name, new for each session: scripts/stop-leftovers finds the session's programs by it). Later rules win.
+; Reads: your home folder and other drives are hidden; only the kit (or project), OpenCode's folders and the tools below show.
+(deny file-read* (subpath "/Users") (subpath "/Volumes"))
+; Metadata (stat, no listing or contents) stays visible where path lookups walk: the kit's parent folders
+; (UP, from scripts/up-regex, with any package.json, .git or .hg in them) and the folders above OpenCode's data and settings.
+(allow file-read-metadata (regex (param "UP")) (literal "/Users") (literal (param "HOME"))
+  (literal (string-append (param "HOME") "/.local")) (literal (string-append (param "HOME") "/.local/share"))
+  (literal (string-append (param "HOME") "/.config")))
+(allow file-read*
+  (subpath (param "ROOT"))
+  (subpath (string-append (param "HOME") "/.local/share/opencode"))
+  (subpath (string-append (param "HOME") "/.local/state/opencode"))
+  (subpath (string-append (param "HOME") "/.cache/opencode")))
+; Project mode: the kit's own sessions, work and brain stay hidden (KITW is the kit only in kit mode).
+(deny file-read*
+  (subpath (string-append (param "ROOT") "/.sessions"))
+  (subpath (string-append (param "ROOT") "/work"))
+  (subpath (string-append (param "ROOT") "/brain")))
+; The critters' scoring rules and the tests that hold them too: the AI must not work for points. Only their contents, or git, which
+; finds the kit from a project without a git of its own, would name each of these files in an error.
+(deny file-read-data
+  (subpath (string-append (param "ROOT") "/scripts/critters"))
+  (subpath (string-append (param "ROOT") "/tests")))
+(allow file-read* file-read-data
+  (subpath (string-append (param "KITW") "/.sessions"))
+  (subpath (string-append (param "KITW") "/work"))
+  (subpath (string-append (param "KITW") "/scripts/critters"))
+  (subpath (string-append (param "KITW") "/tests"))
+  (subpath (string-append (param "KITW") "/brain")))
+; Writes: only temp space, OpenCode's own data folders and (kit mode) the kit's brain, work and sessions.
+; An allow list: anything else in the kit (CLAUDE.md, .claude/, node_modules, opencode.json) may run later unsandboxed.
+(deny file-write*)
+(allow file-write*
+  (subpath (string-append (param "KITW") "/brain"))
+  (subpath (string-append (param "KITW") "/work"))
+  (subpath (string-append (param "KITW") "/.sessions"))
+  (subpath "/private/tmp")
+  (subpath "/private/var/folders")
+  (subpath "/dev")
+  (subpath (string-append (param "HOME") "/.local/share/opencode"))
+  (subpath (string-append (param "HOME") "/.local/state/opencode"))
+  (subpath (string-append (param "HOME") "/.cache/opencode")))
+; git settings that run code later: .git itself, its hooks and config, and files that redirect the config.
+(deny file-write*
+  (subpath (string-append (param "ROOT") "/.git/hooks"))
+  (literal (string-append (param "ROOT") "/.git/config"))
+  (literal (string-append (param "ROOT") "/.git"))
+  (literal (string-append (param "ROOT") "/.git/commondir"))
+  (literal (string-append (param "ROOT") "/.git/config.worktree"))
+  (subpath (string-append (param "ROOT") "/.git/worktrees")))
+; The kit brain is its own repo: same denies as a project brain's .git.
+(deny file-write*
+  (literal (string-append (param "KITW") "/brain/.git"))
+  (literal (string-append (param "KITW") "/brain/.git/config"))
+  (literal (string-append (param "KITW") "/brain/.git/commondir"))
+  (literal (string-append (param "KITW") "/brain/.git/config.worktree"))
+  (subpath (string-append (param "KITW") "/brain/.git/worktrees"))
+  (subpath (string-append (param "KITW") "/brain/.git/hooks")))
+; Projects are walled off: none is visible, except (project mode) the one being worked on.
+(deny file-read* file-write* (subpath (string-append (param "ROOT") "/projects")))
+; Path lookups (git, realpath) stat projects/ itself; this shows no names inside it.
+(allow file-read-metadata (literal (string-append (param "ROOT") "/projects")))
+(allow file-read* (subpath (param "PROJ")))
+; In that project the user's files stay read-only; the agent writes its brain, output and sessions.
+(allow file-write*
+  (subpath (string-append (param "PROJ") "/brain"))
+  (subpath (string-append (param "PROJ") "/output"))
+  (subpath (string-append (param "PROJ") "/.sessions"))
+  ; macOS's bash and sh ignore TMPDIR: they keep a here-document in the current folder for a moment, under this name.
+  (require-all (subpath (param "PROJ")) (regex #"/sh-thd-[0-9]+$")))
+(deny file-write*
+  (literal (string-append (param "PROJ") "/brain/.git"))
+  (literal (string-append (param "PROJ") "/brain/.git/config"))
+  (literal (string-append (param "PROJ") "/brain/.git/commondir"))
+  (literal (string-append (param "PROJ") "/brain/.git/config.worktree"))
+  (subpath (string-append (param "PROJ") "/brain/.git/worktrees"))
+  (subpath (string-append (param "PROJ") "/brain/.git/hooks")))
+; Renaming brain/ itself moves .git out from under the denies above (Seatbelt checks only a rename's two paths).
+(deny file-write*
+  (literal (string-append (param "KITW") "/brain"))
+  (literal (string-append (param "PROJ") "/brain")))
+; Project mode: no shared temp or global OpenCode folders, so nothing passes between projects.
+; agent.sh points TMPDIR and the OpenCode data, state and cache folders into the project's .sessions/.
+(deny file-read* file-write*
+  (subpath (param "PTMP"))
+  (subpath (param "UTMP"))
+  (subpath (string-append (param "OCHOME") "/.local/share/opencode"))
+  (subpath (string-append (param "OCHOME") "/.local/state/opencode"))
+  (subpath (string-append (param "OCHOME") "/.cache/opencode")))
+; The AI of one chat list neither reads nor changes the others' chats, and never what an opening without the sandbox uses (agent.sh).
+(deny file-read* file-write* (subpath (param "OTHER")) (subpath (param "OTHER2")) (subpath (param "OTHER3")) (subpath (param "OTHER4"))
+  (subpath (param "OTHER5")) (subpath (param "OTHER6"))
+  (subpath (string-append (param "PROJ") "/.sessions/off")))
+; Renaming .sessions/ itself would move them out from under that rule.
+(deny file-write* (literal (string-append (param "KITW") "/.sessions")) (literal (string-append (param "PROJ") "/.sessions")))
+; Hard links would let a write in output/ change an original file.
+(deny file-link)
+; Secrets stay unreadable: the agent can also reach the web.
+(deny file-read*
+  (subpath (string-append (param "HOME") "/.ssh"))
+  (subpath (string-append (param "HOME") "/.aws"))
+  (subpath (string-append (param "HOME") "/.gnupg"))
+  (subpath (string-append (param "HOME") "/.config/gh"))
+  (subpath (string-append (param "HOME") "/Library/Keychains"))
+  ; Tor's control cookie: with it the agent could rewrite Tor's settings
+  (subpath (string-append (param "HOME") "/.tor"))
+  ; Claude Code's skills, CLAUDE.md and history: OpenCode would load the skills (no switch covers ~/.agents)
+  (subpath (string-append (param "HOME") "/.claude"))
+  (subpath (string-append (param "HOME") "/.agents"))
+  ; OpenCode's own global config and skills (and ~/.opencode): the agent loads only the kit's skills
+  (subpath (string-append (param "HOME") "/.config/opencode"))
+  (subpath (string-append (param "HOME") "/.opencode"))
+  (literal (string-append (param "HOME") "/.netrc"))
+  ; The databases of Homebrew's Postgres, MySQL, Redis and the like
+  (subpath "/opt/homebrew/var")
+  ; Outside the home folder too: the names of the Wi-Fi networks this Mac was in, its logs, and the settings all users share
+  (literal "/Library/Keychains/System.keychain") (subpath "/private/var/log") (subpath "/Library/Logs") (subpath "/Library/Preferences"))
+; The proxy's login, and the new one while the launcher saves it (a crash can leave that). The home folder is hidden anyway; by name in case the kit lies around it.
+(deny file-read* file-write* (literal (string-append (param "HOME") "/Library/Application Support/critter/proxy-login"))
+  (literal (string-append (param "HOME") "/Library/Application Support/critter/proxy-login.new")))
+; The project's critter: its folder, by name for the same reason.
+(deny file-read* file-write* (subpath (string-append (param "HOME") "/Library/Application Support/critter/critters")))
+; Of the devices only these, and terminals the session made itself: in those of other windows it could read what the user types there.
+; /dev/fd/8 and 9 are the two files of the critter that agent.sh hands to OpenCode already open. The sidebar uses their numbers; the AI could only
+; open them by those names, as OpenCode passes no open file on to the programs it starts.
+; Closed is every name there but plain numbers that are neither: macOS checks the name that a number was first looked up by, on the whole Mac, so
+; after one look at /dev/fd/08 or 4294967304 a rule for "8" no longer sees it. Of the other names <(...) needs those from 10 on.
+(deny file-read-data file-write* (require-all (subpath "/dev")
+  (require-not (regex #"^/dev(/(null|zero|u?random|tty|ptmx|dtracehelper|std(in|out|err)|fd(/([0-7]|[1-9][0-9][0-9]?[0-9]?))?))?$"))
+  (require-not (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))))
+; OpenCode's background service runs unsandboxed; its password would let the agent run commands through it.
+(deny file-read* file-write* (literal (string-append (param "HOME") "/.local/state/opencode/service.json")))
+; OpenCode run with a config dir under scripts/ writes the same password file there: keep those unreadable too.
+(deny file-read* file-write*
+  (literal (string-append (param "ROOT") "/scripts/kit/service.json"))
+  (literal (string-append (param "ROOT") "/scripts/kit-tor/service.json"))
+  (literal (string-append (param "ROOT") "/scripts/kit-proxy/service.json"))
+  (literal (string-append (param "ROOT") "/scripts/project/service.json"))
+  (literal (string-append (param "ROOT") "/scripts/project-tor/service.json"))
+  (literal (string-append (param "ROOT") "/scripts/project-proxy/service.json")))
+; These start programs outside the sandbox (launchd, Finder/Terminal, Apple Events, the user's shortcuts).
+(deny process-exec (literal "/usr/bin/osascript") (literal "/usr/bin/open") (literal "/bin/launchctl") (literal "/usr/sbin/networksetup")
+  (literal "/usr/bin/shortcuts"))
+(deny appleevent-send)
+; The same doors without those programs: LaunchServices opens apps unsandboxed, and the preferences daemon reads and writes any app's settings.
+(deny lsopen)
+(deny user-preference*)
+; An allow list, as the services of macOS run outside this sandbox: some show the screen, running apps or files last opened, hear, change the
+; network (a system proxy set by the AI outlived its session and cut the whole Mac off, 25/12/2026) or run things. When a tool fails only in here, look here.
+; trustd checks certificates and sysmond lists programs for pgrep; a routed session gets neither (agent-tor.sb).
+; Made-up names: scripts/stop-leftovers takes a program for one of a session's when only that session's own mark is refused.
+(deny mach-lookup)
+(allow mach-lookup
+  (global-name "com.apple.system.opendirectoryd.libinfo" "com.apple.system.opendirectoryd.membership" "com.apple.bsd.dirhelper")
+  (global-name "com.apple.system.notification_center" "com.apple.system.logger" "com.apple.logd" "com.apple.logd.events" "com.apple.diagnosticd")
+  (global-name "com.apple.cfprefsd.agent" "com.apple.cfprefsd.daemon" "com.apple.SystemConfiguration.configd" "com.apple.SecurityServer")
+  (global-name "com.apple.CoreServices.coreservicesd" "com.apple.FSEvents" "com.apple.pasteboard.1")
+  (global-name "com.apple.trustd" "com.apple.trustd.agent" "com.apple.sysmond")
+  (global-name-prefix "critter."))
+; It stops the session's own programs only, so `pkill node` leaves the user's other programs alone. No debugger: one could take those over.
+(deny signal)
+(allow signal (target same-sandbox))
+(deny mach-priv-task-port)
+; No key presses in other apps, camera or microphone, even where the user allowed them for Terminal; nor reading keyboards and other input devices.
+(deny hid-control device-camera device-microphone)
+(deny iokit-open (iokit-user-client-class "IOHIDLibUserClient"))
+; Nor which files and connections the user's other programs have open.
+(deny process-info* (target others))
+; Unix sockets lead to unsandboxed services (Docker, ssh-agent); only name resolution stays open, and in a routed session (only that gives BASE)
+; not even that. It names a path that does not exist there: with no allow at all, macOS opened some of the closed ports in agent-tor.sb again.
+(deny network-outbound (remote unix-socket))
+(allow network-outbound (remote unix-socket (path-literal (if (param "BASE") "/nonexistent" "/private/var/run/mDNSResponder"))))
+; The routed browser (9222) and its filter (9224) belong to a routed session: an open-mode agent must not use them.
+(deny network-outbound (remote ip "*:9222") (remote ip "*:9224"))
+; ego lite runs every ego-browser script in its own unsandboxed Node (full disk, shell), so the agent must not reach it:
+; the list of services above is the wall (a copied binary still needs one); the exec deny fails fast instead of hanging.
+(deny process-exec
+  (subpath (string-append (param "HOME") "/.local/share/ego"))
+  (subpath "/Applications/ego lite.app"))
+; No such service exists: this refusal tells the session's programs from all others when it closes.
+(deny mach-lookup (global-name (param "MARK")))

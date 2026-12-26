@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Prints a Seatbelt regex matching every parent folder of $1 (not $1 itself, not /), for agent.sb's UP param.
+# and a package.json, .git or .hg in any of them. E.g. /Users/me/Desktop/critter -> ^/Users(/me(/Desktop)?)?(/(package\.json|\.git|\.hg))?$
+# Path lookups need these. OpenCode refuses a plugin when it may not stat such a package.json, and does not start at all when it may not
+# stat such a .git or .hg. Their contents stay hidden.
+d=$(dirname "$1"); re=""; close=""
+[ "$d" = / ] && { echo '^$'; exit 0; }   # matches no path
+IFS=/ read -ra parts <<<"${d#/}"
+for i in "${!parts[@]}"; do
+  c=$(printf '%s' "${parts[$i]}" | sed 's/[][\.*^$(){}+?|]/\\&/g')
+  if [ "$i" = 0 ]; then re="/$c"; else re="$re(/$c"; close="$close)?"; fi
+done
+echo "^$re$close(/(package\\.json|\\.git|\\.hg))?\$"

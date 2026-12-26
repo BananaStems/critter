@@ -1,0 +1,36 @@
+(version 1)
+; Tor mode and the two proxy routes: the agent's own sandbox. Imports the normal profile (all its file rules) and then
+; restricts egress to localhost, so an external connection can only leave via Tor (127.0.0.1:9050, a service
+; outside the sandbox, which makes the real connection). agent.sh points the tools at the session's filter (9224),
+; which passes them on to Tor under the session's name. The allow is
+; localhost:* and not just :9050 because opencode --standalone runs its own loopback server on a
+; random port; narrowing it to fixed ports breaks opencode.
+; With the proxy on, the filter passes traffic on to the proxy instead. agent.sh then closes Tor's port (9050) by name, and opens one
+; thing after the rules below: UDP to the filter's port.
+; What this guarantees: no direct socket to anything but this Mac, no name lookups past Tor (tools hand names to Tor with socks5h; agent.sb),
+; and no macOS service that connects on a program's behalf (agent.sb's list, less those named below). What it does NOT: a program
+; of the user's own on this Mac that passes traffic on (a proxy, a database) would lead past Tor. agent.sh closes the ports of all that
+; run when the session starts; one started later on a new port stays reachable.
+; `localhost` in these rules includes this Mac's own network address, so services on it can be reached in Tor mode.
+; BASE must be the absolute path of scripts/agent.sb (agent.sh passes it).
+(import (param "BASE"))
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))
+; The open-mode browser (scripts/tor-browser --open, 9223) and its filter (9225) go out with the real IP:
+; a Tor-mode agent must not reach either.
+(deny network-outbound (remote ip "*:9223") (remote ip "*:9225"))
+; The control page of a tunnel program the user runs, such as ngrok's (4040, the next ports for a second and third one), can open tunnels outside Tor.
+(deny network-outbound (remote ip "*:4040") (remote ip "*:4041") (remote ip "*:4042"))
+; Tor carries no UDP (the proxy does, through the filter: agent.sh), and a name server on this Mac would ask outside Tor.
+(deny network-outbound (remote udp "*:*"))
+; Network drives: macOS itself connects to the server, for NFS on a mount (for SMB through a device, which agent.sb closes).
+(deny file-mount)
+; trustd fetches addresses that a certificate names, outside this sandbox. When a tool fails in Tor mode only, look here.
+(deny mach-lookup (global-name "com.apple.trustd" "com.apple.trustd.agent" "com.apple.sysmond"))
+; What the user copies, such as a password. The price: selected text in the chat is not copied.
+(deny mach-lookup (global-name "com.apple.pasteboard.1"))
+; This Mac's own addresses: with IPv6 they lead to the user's home, and a web page could trick the AI into passing them on. Three ways to ask: configd,
+; ifconfig's and a socket's. Node's os.networkInterfaces() fails, so `next dev` needs -H 127.0.0.1 and `vite --host` does not start.
+(deny mach-lookup (global-name "com.apple.SystemConfiguration.configd"))
+(deny sysctl-read (sysctl-name-prefix "net."))
+(if (defined? 'socket-ioctl) (deny socket-ioctl))

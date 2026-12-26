@@ -1,0 +1,11 @@
+(version 1)
+; The filter on the proxy routes: the same confinement as browser.sb, whose one local port is Tor's (OUT) when Tor comes first.
+; Straight, tor-browser gives the proxy's port as OUT, so Tor's stays closed. The browser itself never runs here.
+; Params beside browser.sb's: BASE (absolute path of scripts/browser.sb), PPORT (the proxy's TCP port), NAMES (macOS's
+; resolver socket if the proxy has a host name, otherwise a path that does not exist).
+(import (param "BASE"))
+; macOS cannot limit a port to one address: the program itself holds the proxy's address.
+(allow network-outbound (remote tcp (string-append "*:" (param "PPORT"))))
+; UDP to anywhere: the proxy picks its relay's port anew each time, and answers go back to local programs.
+(allow network-outbound (remote udp "*:*"))
+(allow network-outbound (remote unix-socket (path-literal (param "NAMES"))))
