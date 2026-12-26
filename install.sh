@@ -256,8 +256,9 @@ selftest() {
   if [ "$c" -lt 262144 ]; then
     { grep -v '^CTX=' "$env" 2>/dev/null || true; echo "CTX=$c"; } > "$env.new" && mv "$env.new" "$env"
     say "  saved CTX=$c in \"$env\" (262144 did not fit in this Mac's memory)"
-  elif [ -f "$env" ]; then
-    { grep -v '^CTX=' "$env" || true; } > "$env.new"; mv "$env.new" "$env"
+  elif c=$(grep -s '^CTX=' "$env"); then
+    { grep -v '^CTX=' "$env" || true; } > "$env.new" && mv "$env.new" "$env"
+    say "  removed" $c "from \"$env\": the full 262144 fits in this Mac's memory"
   fi
 }
 

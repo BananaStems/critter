@@ -528,7 +528,8 @@ if grep -qx LEFT=none <<<"$o" && ! grep -q dummy_token <<<"$o"; then echo "PASS 
 # --- agent.sh without the sandbox: only for CRITTER_SANDBOX=off, in a project, without Tor ---
 # ag <args>: a real agent.sh run with no browser and a stand-in opencode that notes its start and runs $DO.
 mkdir -p "$PR/output/bin"
-printf '#!/bin/sh\necho "$1" >> "$LOG"\n[ "$1" = service ] && exit\neval "$DO"\n' > "$PR/output/bin/opencode"; chmod +x "$PR/output/bin/opencode"
+OCV=$(awk '$1 == "opencode" {print $2}' "$ROOT/scripts/tested-versions"); export OCV   # the version it says it is
+printf '#!/bin/sh\n[ "$1" = --version ] && echo "opencode v$OCV" && exit\necho "$1" >> "$LOG"\n[ "$1" = service ] && exit\neval "$DO"\n' > "$PR/output/bin/opencode"; chmod +x "$PR/output/bin/opencode"
 ag_said() { PATH="$PR/output/bin:$PATH" TOR_BROWSER=/usr/bin/true TOR_CHECK=/usr/bin/true LOG="$PR/output/started" T="$OTHER/$p" "$ROOT/scripts/agent.sh" "$@" </dev/null 2>&1; }
 ag() { ag_said "$@" >/dev/null; }
 # A stand-in for the question whether another session's browser runs; what else it is asked, the real one answers.
@@ -581,6 +582,8 @@ untouched() { refused "$@"; [ "$(sqlite3 "$D/opencode.db" 'SELECT count(*) FROM 
 store "CREATE TRIGGER t AFTER INSERT ON session_v2 BEGIN INSERT INTO credential VALUES (2); END;"; untouched sandbox_off_store_with_trigger "$PR"
 for t in credential kv; do store "ALTER TABLE $t RENAME TO was; CREATE VIRTUAL TABLE $t USING fts5(key); INSERT INTO $t SELECT * FROM was;"; refused "sandbox_off_store_virtual $t" "$PR"; done
 store; HELD=1 untouched sandbox_off_browser_of_another_session "$PR"
+# The clean-up knows the tables by name, so a version of OpenCode that nobody tried it with does not open old chats without the sandbox.
+for v in 9.9.9 ""; do store; OCV=$v untouched "sandbox_off_untested_opencode '$v'" "$PR"; done
 tail -f "$D/opencode.db" > /dev/null & pid=$!; sleep 0.3; untouched sandbox_off_store_in_use "$PR"
 CRITTER_SANDBOX=off ag_said "$PR" | grep -q 'this project is open in another window. Close it first'; verdict $? sandbox_off_store_in_use_says_so; kill $pid; wait $pid 2>/dev/null
 # Planned tasks are paused, and a task's waiting message is no longer known as one: OpenCode answers that by itself at its start. A chat's own permissions would come after the refusals.

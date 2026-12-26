@@ -3,16 +3,26 @@
 agent.sh closes them to a Tor session. By trying each port, as netstat finds nothing when some Pythons start it, and lsof leaves out
 what other users run (a VPN's proxy, for example). About 2 seconds.
 shortcut: from 49152 on, a program that listens only on this Mac's network address is missed; ask lsof as well if one turns up."""
-import socket, sys
+import re, socket, subprocess, sys
 
 INET, INET6 = socket.AF_INET, socket.AF_INET6
+OWN = {INET: [""], INET6: [""]}
+for six, address in re.findall(r"\tinet(6?) (\S+)", subprocess.run(["/sbin/ifconfig"], capture_output=True, text=True, check=True).stdout):
+    OWN[INET6 if six else INET].append(address)
+
+
+def refused(family, address, port, reuse):
+    with socket.socket(family) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, reuse)
+        if family == INET6: s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        try: s.bind(socket.getaddrinfo(address, port, family)[0][4] if address else ("", port))
+        except OSError: return True
 
 
 def taken(family, port):
-    with socket.socket(family) as s:
-        if family == INET6: s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-        try: s.bind(("", port))
-        except OSError: return True
+    """macOS holds a port for 30 s after its server stopped, and closing that would hit the AI's own next one. With the reuse option such a
+    port is free, and one that a program listens on is not. But that shows only on the very address it listens on, so each is tried."""
+    return refused(family, "", port, 0) and any(refused(family, a, port, 1) for a in OWN[family])
 
 
 def answers(family, port):

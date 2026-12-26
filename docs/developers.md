@@ -31,7 +31,8 @@ critter 1.0 is tested with OpenCode 2.5.1 and 2.6.7, and with llama.cpp 1.2.0 an
 The tests use stand-ins for the model and the internet, and need the tools the installer brings:
 
 ```
+bad=0
 for t in tests/*.test.*; do
-  case $t in *.sh) bash "$t" ;; *.py) python3 "$t" ;; *.ts) node "$t" ;; esac || echo "FAILED: $t"
-done
+  case $t in *.sh) bash "$t" ;; *.py) python3 "$t" ;; *.ts) node "$t" ;; esac || { echo "FAILED: $t"; bad=1; }
+done; [ "$bad" = 0 ]
 ```

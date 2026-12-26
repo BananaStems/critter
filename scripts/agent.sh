@@ -183,6 +183,9 @@ if [ "$OFF" = 1 ]; then
   # OpenCode keeps no such file; sqlite would act on it, and it can name another file to delete.
   [ ! -e "$OLD/opencode.db-journal" ] || no "the chat store was changed"
   if [ -e "$OLD/opencode.db" ]; then
+    # The clean-up below goes by the names of the tables, so only versions it was tried with: another one may keep an account elsewhere.
+    V=$(env -u XDG_STATE_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME opencode --version 2>/dev/null); V=${V##*v}
+    awk -v v="$V" '$1 == "opencode" {for (i = 2; i <= NF; i++) if ($i == v) ok = 1} END {exit !ok}' "$ROOT/scripts/tested-versions" || no "critter was not tested with OpenCode ${V:-of an unknown version}"
     in_use() { echo "refusing to start: this project is open in another window. Close it first." >&2; exit 1; }
     # Another window could put back what is taken out below. lsof ends with 1 both for "nobody" and for an error, which it then prints.
     case "$(/usr/sbin/lsof -wt -- "$OLD/opencode.db" 2>&1; echo "=$?")" in =1) ;; *=0) in_use ;; *) no "lsof cannot check whether the project is open in another window" ;; esac

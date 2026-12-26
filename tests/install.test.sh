@@ -18,6 +18,7 @@ version() { cat "$KIT/CHANGELOG.md"; }
 
 : > "$T/downloads"
 install kit < /dev/null; check "started by critter it finishes and leaves the version alone" [ "$? $(version) $(wc -l < "$T/downloads" | tr -d ' ')" = "0 old 1" ]
+printf 'CTX=65536\nOTHER=1\n' > "$KIT/local.env"; install kit < /dev/null; check "a smaller context set earlier goes when the full one fits, and it says so" [ "$(cat "$KIT/local.env") $(grep -c 'removed CTX=65536' "$T/out")" = "OTHER=1 1" ]; rm "$KIT/local.env"
 check "and puts the icon on the Desktop" [ -x "$T/home/Desktop/critter.command" ]
 rm -rf "$KIT/models"; prog "$T/bin/du" 'echo "25165824 x"'; FREE=21 install kit < /dev/null; check "a download that stopped goes on: 24 of 31 GB here, 21 GB free" [ $? = 0 ]
 prog "$T/bin/du" 'echo "0 x"'; rm -rf "$KIT/models"; FREE=21 install kit < /dev/null; check "with nothing downloaded 21 GB is too little" [ $? = 1 ]; rm "$T/bin/du"; install kit < /dev/null

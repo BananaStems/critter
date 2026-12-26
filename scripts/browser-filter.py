@@ -83,6 +83,14 @@ def sign_in(s, user, password, refused=OSError):
         raise refused("sign-in refused")
 
 
+def sign_in_to_tor(s, route):
+    if route:
+        sign_in(s, route.encode(), b"x")
+    else:
+        s.sendall(b"\5\1\0")
+        exactly(s, 2)
+
+
 def to_proxy(login, net, route):
     """A connection to the proxy, signed in. route: the name for Tor."""
     if net not in WAIT:
@@ -103,11 +111,7 @@ def to_proxy(login, net, route):
         s = socket.create_connection(TOR, 30)
     try:
         if net == "tor-proxy":
-            if route:
-                sign_in(s, route.encode(), b"x")
-            else:
-                s.sendall(b"\5\1\0")
-                exactly(s, 2)
+            sign_in_to_tor(s, route)
             to = b"\1" + literal.packed if literal and literal.version == 4 else b"\3" + bytes([len(host)]) + host.encode()
             s.sendall(b"\5\1\0" + to + port.to_bytes(2, "big"))
             head = exactly(s, 4)
@@ -271,11 +275,7 @@ def serve(c, net, names, login=None):
             c.sendall(b"\5\0\0\1" + bytes(6))
         else:  # Tor and the proxy speak the same protocol: pass the request on as it came, the answer goes back the same way
             if net == "tor":
-                if route:
-                    sign_in(up, route.encode(), b"x")
-                else:
-                    up.sendall(b"\5\1\0")
-                    exactly(up, 2)
+                sign_in_to_tor(up, route)
             up.sendall(head + size + raw + port)
         for s in (c, up):
             s.settimeout(None if net == "tor" else IDLE)   # Tor ends its own streams, and a long download sends nothing our way
