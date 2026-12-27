@@ -5,9 +5,11 @@
 #   scripts/start.sh --stop-model        stops the hidden model server (the launcher's M key)
 #   scripts/start.sh --note-tor-chats <pid>  notes that chats saved to disk from now on are a Tor or proxy session's
 #   scripts/start.sh --end-tor-chats     deletes those, unless a session is still open: stops the model, which saves its chats first
+#   scripts/start.sh --end-tor <pid>     stops Tor if start.sh started it and no window of critter but <pid>, which is closing, is open
 #   scripts/start.sh --lpm-restore       turns Low Power Mode back on where PERF_RESTORE_LPM_AC, _BATT = 1 (the launcher, once)
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+[ "$0" = "$ROOT/scripts/start.sh" ] || exec "$ROOT/scripts/start.sh" "$@"   # by its full path, or end_tor would not see one started by hand
 cd "$ROOT" || exit 1
 TOR_CHECK="$ROOT/scripts/tor-check"
 
@@ -103,7 +105,16 @@ end_tor_chats() {
   stop_model || { warn "the model did not stop, so its copies of the Tor and proxy chats are still on disk"; return 1; }
   scripts/serve.sh --forget-tor-chats
 }
+# Tor goes with the last window of critter, if critter started it: this note says so, for as long as the Mac is on. A Tor after that is not ours.
+TOR_OURS="$HOME/Library/Caches/critter/tor-started"
+end_tor() {
+  [ -e "$TOR_OURS" ] || return 0
+  [ "$(cat "$TOR_OURS")" = "$(sysctl -n kern.bootsessionuuid)" ] || { rm -f "$TOR_OURS"; return 0; }
+  ! ps -axo pid=,command= | awk -v me="$1" -v at="$ROOT/scripts/" '$1 != me && $2 ~ /(^|\/)(bash|[Pp]ython[0-9.]*)$/ && !/start\.sh --/ && (index($0, at "dash/ui.py") || index($0, at "start.sh") || index($0, at "agent.sh")) { n = 1 } END { exit !n }' || return 0
+  brew services stop tor --keep >/dev/null; rm -f "$TOR_OURS"
+}
 case "${1:-}" in
+  --end-tor) end_tor "$2"; exit ;;
   --stop-model) stop_model; end_tor_chats; exit 0 ;;   # what a session that crashed had the server save by this stop
   --note-tor-chats) note_tor_chats "$2"; exit ;;
   --end-tor-chats) end_tor_chats; exit ;;
@@ -187,7 +198,7 @@ if [ "$PERF" = 1 ]; then
     say "quitting $a"
     osascript -e 'on run argv' -e 'ignoring application responses' -e 'tell application id (item 1 of argv) to quit' -e 'end ignoring' -e 'end run' "$a" >/dev/null 2>&1
   done
-  for s in $SVCS; do say "stopping service $s"; brew services kill "$s" >/dev/null 2>&1; done
+  for s in $SVCS; do say "stopping service $s"; brew services stop "$s" --keep >/dev/null 2>&1; done
   while IFS= read -r l; do
     [ -n "$l" ] || continue
     say "stopping agent $l"; launchctl bootout "gui/$UID/$l" >/dev/null 2>&1
@@ -229,12 +240,14 @@ if [ -n "$FLAGS" ]; then
 fi
 
 if [ "$TOR" = 1 ]; then
-  # Tor: start the service if off; one restart if it does not connect in 30 s.
+  # Tor: start the service if off; one restart if it does not connect in 30 s. With run and stop --keep, as start and restart would also make it
+  # start at each login, often before the network is there, and then it can hang for minutes.
+  # shortcut: started from a terminal with a project's name, and broken off before the chat opens, it runs until critter closes the next time.
   tor_ready() { for _ in $(seq 1 30); do "$TOR_CHECK" status 2>/dev/null && return 0; sleep 1; done; return 1; }
-  brew services list 2>/dev/null | awk '$1 == "tor" { print $2 }' | grep -qx started || { say "starting Tor"; brew services start tor >/dev/null; }
+  brew services list 2>/dev/null | awk '$1 == "tor" { print $2 }' | grep -qx started || { say "starting Tor"; mkdir -p "${TOR_OURS%/*}" && sysctl -n kern.bootsessionuuid >"$TOR_OURS"; brew services run tor >/dev/null; }   # the note first: the window can be closed meanwhile
   if ! tor_ready; then
     say "Tor not connected after 30 s, restarting it"
-    brew services restart tor >/dev/null
+    brew services stop tor --keep >/dev/null; brew services run tor >/dev/null
     tor_ready || { "$TOR_CHECK" status; die "Tor did not connect"; }
   fi
   say "Tor connected"
@@ -284,4 +297,4 @@ else echo "  It stays loaded when you close this window. To free its memory, ope
 
 # 5. Open OpenCode in this window, in the mode chosen. agent.sh restores Low Power Mode from here on.
 trap - EXIT INT TERM
-exec scripts/agent.sh $FLAGS ${PROJ:+"$PROJ"}
+exec "$ROOT/scripts/agent.sh" $FLAGS ${PROJ:+"$PROJ"}

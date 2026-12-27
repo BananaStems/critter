@@ -63,7 +63,7 @@ case "$1" in -g) printf 'Battery Power:\\n lowpowermode %s\\nAC Power:\\n lowpow
 """)
         script(d + "/bin/sudo", f"#!/bin/bash\n[ \"$1\" = -p ] && shift 2\necho \"$*\" >> '{d}/sudo'\nexec \"$@\"\n")
         script(d + "/bin/osascript", f"#!/bin/bash\ncase \"$*\" in *'bundle identifier'*) echo com.example.app ;; *'name of application id'*) echo Example App ;; *) echo \"$*\" >> '{d}/quit' ;; esac\n")
-        script(d + "/bin/brew", "#!/bin/bash\necho 'Name Status'; echo 'tor started'\n")
+        script(d + "/bin/brew", f"#!/bin/bash\necho \"$*\" >> '{d}/brew'\necho 'Name Status'; echo 'tor started'\n")
         script(d + "/bin/sysctl", "#!/bin/bash\ncase \"$2\" in hw.memsize) echo 38654705664 ;; *) echo 30720 ;; esac\n")
         script(d + "/bin/launchctl", "#!/bin/bash\n")
         script(d + "/bin/defaults", f"#!/bin/bash\n[ -e '{d}/still' ] && echo 1\n")

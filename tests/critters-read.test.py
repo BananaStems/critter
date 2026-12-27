@@ -7,7 +7,7 @@ sys.dont_write_bytecode = True   # no cache files in the kit
 HERE = os.path.dirname(os.path.realpath(__file__)); CRITTERS = os.path.join(HERE, "..", "scripts", "critters")
 sys.path[:0] = [CRITTERS, HERE]
 import read
-from read import Refused, about, actions, classify, dones
+from read import Refused, about, actions, chats, classify, dones
 
 T = os.path.realpath(tempfile.mkdtemp(prefix="critter-critters-"))
 results = []
@@ -247,6 +247,25 @@ def about_hostile():
     same(about(T + "/not-there"), {"goal": "", "chats": 0, "opened": None}, "about_hostile: no such project")
 
 
+def reply(p, db, hour, chat, tokens=None, type="assistant", data=None, parent=None):
+    p.n += 1; ms = int((DAY0 + hour * 3600) * 1000); db.executescript("CREATE TABLE IF NOT EXISTS session_message (id text PRIMARY KEY, session_id text, type text, seq integer, time_created integer, time_updated integer, data text); CREATE TABLE IF NOT EXISTS session_v2 (id text PRIMARY KEY, parent_id text)")
+    db.execute("INSERT OR IGNORE INTO session_v2 VALUES (?,?)", (chat, parent)); db.execute("INSERT INTO session_message VALUES (?,?,?,?,?,?,?)", (f"m{p.n}", chat, type, p.n, ms, ms + 5, data if data is not None else json.dumps({"tokens": tokens, "content": "secret words"})))
+
+
+def how_full():
+    t = lambda i, o=0, r=0, cr=0, cw=0: {"input": i, "output": o, "reasoning": r, "cache": {"read": cr, "write": cw}}
+    p = Project("full"); same(chats(p.dir, 0, 1000), [], "how_full: never opened"); db = p.store()
+    reply(p, db, 9, "a", t(100, 50, 25, 20, 5)); reply(p, db, 10, "a", t(900)); reply(p, db, 11, "a", type="compaction", data='{"status":"completed","summary":"secret words"}'); reply(p, db, 12, "a", type="compaction", data='{"status":"running"}')
+    reply(p, db, 13, "helper", t(990), parent="a"); reply(p, db, 14, "b", t(5000)); reply(p, db, 15, "a", type="user", data='{"text":"secret words"}'); tor = p.store(TOR); reply(p, tor, 8, "c", t(300)); at = lambda h: DAY0 + h * 3600
+    same([(ts, id, used) for ts, _, id, used in chats(p.dir, 0, 1000)], [(at(8), "c", 30), (at(9), "a", 20), (at(10), "a", 90), (at(11), "m3", 100), (at(14), "b", 100)], "how_full: all tokens, a summary is a full one, helpers and what still runs are left out")
+    same(len(chats(p.dir, int(at(11) * 1000), 1000)), 2, "how_full: only what is new"); check("secret" not in repr(chats(p.dir, 0, 1000)), "how_full: no text comes out")
+    p = Project("full-bad"); db = p.store()
+    for i, bad in enumerate(("{", "[]", "null", b"\xff\xfe", "{}", '{"tokens":7}', '{"tokens":{"input":"x"}}', '{"tokens":{"input":-5,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}', '{"tokens":{"input":1e999,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}', "[" * 100000)): reply(p, db, 9 + i, "a", data=bad)
+    db.execute("UPDATE session_message SET time_created = 9e999 WHERE id = 'm1'"); reply(p, db, 30, "a", t(500)); same([c[3] for c in chats(p.dir, 0, 1000)], [50], "how_full: damaged ones are passed over")
+    p = Project("full-old"); p.tool(p.store(), 9, "read", {"path": "a"}); check(refused(chats, p.dir, 0, 1000) and len(actions(p.dir)) == 1, "how_full: a store without them is refused, and its actions still count")
+    p = Project("full-view"); p.store().executescript("CREATE VIEW session_message AS SELECT 1 AS id; CREATE TABLE session_v2 (id, parent_id)"); check(refused(chats, p.dir, 0, 1000), "how_full: a view is refused")
+
+
 def real_store():
     import opencode_screen as S
     o = S.OpenCode("critters")
@@ -254,10 +273,11 @@ def real_store():
         check(o.until(S.READY, 30), "real_store: OpenCode opened"); o.type("work"); o.until("Reply number one.", 25)
         home = f"{S.T}/critters"; p = Project("real"); os.makedirs(p.dir + "/.sessions/data"); os.rename(home + "/d/opencode", p.dir + "/.sessions/data/opencode")
         same([(a.kind, a.habit, a.failed, abs(a.ts - time.time()) < 90) for a in actions(p.dir)], [("sleep", None, False, True)], "real_store: one shell action, read from its store")
+        same({(used, abs(ts - time.time()) < 90) for ts, _, _, used in chats(p.dir, 0, 200000)}, {(26, True)}, "real_store: how full its chat is")
     finally: o.close(); shutil.rmtree(S.T, ignore_errors=True)
 
 
-tests = [habits, kinds_and_targets, reads_the_fields, reads_on, reads_both_lists, reads_all_four_lists, skips_unfinished, failed, never_opened, refuses_link, refuses_view, leaves_no_trace, reads_a_closed_store, never_hangs, odd_dates, dones_from_history, replaced_line, has_limits, own_git_settings, about_a_project, about_no_routed, about_hostile, real_store]
+tests = [habits, kinds_and_targets, reads_the_fields, reads_on, reads_both_lists, reads_all_four_lists, skips_unfinished, failed, never_opened, refuses_link, refuses_view, leaves_no_trace, reads_a_closed_store, never_hangs, odd_dates, dones_from_history, replaced_line, has_limits, own_git_settings, about_a_project, about_no_routed, about_hostile, how_full, real_store]
 try:
     for t in tests:
         if sys.argv[1:] and t.__name__ not in sys.argv[1:]: continue

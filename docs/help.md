@@ -12,7 +12,7 @@ When critter opens it asks GitHub whether there is a new version. If there is, i
 
 ## Good to know
 
-- **Performance mode** (**P**) shows which apps it will quit and which background programs it will stop, and asks first. Terminal, Finder, and VPN, password, security and sync apps stay open. macOS may ask for your Mac password.
+- **Performance mode** (**P**) shows which apps it will quit and which background programs it will stop, and asks first. Terminal, Finder, and VPN, password, security and sync apps stay open. The background programs come back when you next log in. To start a Homebrew one sooner, such as a database: `brew services start <name>`. macOS may ask for your Mac password.
 - **A test server** or anything else the AI started stops when you leave the project or close its window.
 - **A half-typed message** is kept for 10 minutes when you leave a project.
 - **The security skills** load only in projects with `pentest` in the name, such as `client-pentest`, and never with the proxy on.
@@ -41,7 +41,7 @@ Anything else: [open an issue](https://github.com/BananaStems/critter/issues). L
 ## Uninstall
 
 1. Copy what you want to keep out of `~/critter/projects`.
-2. Press **M** in critter to stop the model, then **Q**. If you used Tor mode, stop Tor with `brew services stop tor`.
+2. Press **M** in critter to stop the model, then **Q**. critter used to make Tor start each time you log in: `brew services stop tor` ends that.
 3. With Homebrew: `brew uninstall critter`. This removes the `critter` command, and the tools that came with it and that nothing else needs.
 4. Move the folder `critter` in your home folder to the Trash. It holds your projects, chats and the model.
 5. Move these to the Trash too: `critter` on your Desktop, and the `critter` folders in `~/Library/Application Support`, `~/Library/Caches` and `~/Library/Logs`.

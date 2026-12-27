@@ -51,8 +51,13 @@ class Project:
         """One finished command in a chat, so many seconds ago."""
         path = f"{self.dir}/{where}"; os.makedirs(os.path.dirname(path), exist_ok=True); new = not os.path.exists(path); self.n += 1; ms = int((time.time() - ago) * 1000)
         db = sqlite3.connect(path, isolation_level=None)
-        if new: db.executescript("PRAGMA journal_mode = WAL; CREATE TABLE session_part (message_id text, session_id text, ordinal integer, type text, call_id text, time_created integer, time_updated integer, data text, PRIMARY KEY (message_id, ordinal))")
+        if new: db.executescript("PRAGMA journal_mode = WAL; CREATE TABLE session_part (message_id text, session_id text, ordinal integer, type text, call_id text, time_created integer, time_updated integer, data text, PRIMARY KEY (message_id, ordinal)); CREATE TABLE session_message (id text PRIMARY KEY, session_id text, type text, seq integer, time_created integer, time_updated integer, data text); CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, time_updated integer, time_archived integer)")
         db.execute("INSERT INTO session_part VALUES (?,'ses',0,'tool','c',?,?,?)", (f"msg_{self.n}", ms, updated or ms, json.dumps({"name": "shell", "state": {"status": "completed", "input": {"command": command}}, "time": {"created": ms}}))); db.close()
+
+    def reply(self, chat, percent, type="assistant"):
+        """A reply that leaves the chat so full, or a summary."""
+        self.tool("true"); at = int(time.time() * 1000); db = sqlite3.connect(f"{self.dir}/{STORES[0]}", isolation_level=None); db.execute("INSERT OR IGNORE INTO session_v2 VALUES (?,NULL,?,NULL)", (chat, at))
+        db.execute("INSERT INTO session_message VALUES (?,?,?,?,?,?,?)", (f"r{self.n}", chat, type, self.n, at, at, json.dumps({"status": "completed", "summary": "secret words", "tokens": {"input": percent * 2000, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}}))); db.close()
 
     def open(self): r = subprocess.run([sys.executable, KEEP, self.dir, "--open"], env=self.env, capture_output=True, text=True, timeout=60); return r.returncode, r.stdout.strip()
 
@@ -172,6 +177,25 @@ def no_websites(p):
     p.tool("grep z y"); p.open(); same((len(read(secret)), len(p.acts())), (32, 7), "no_websites: a damaged one is replaced")
 
 
+def stamina(p):
+    p.open(); k = keep.Keeper(p.dir, p.key); used = lambda: [r["used"] for r in life.load(p.key) if r["k"] == "chat"]
+    for percent in (4, 7, 12, 19, 55, 58, 30): p.reply("ses_one", percent); time.sleep(.01); k.read()
+    same(used(), [0, 10, 50], "stamina: a record for a new chat and for each next 10 percent"); p.reply("ses_one", 0, "compaction"); time.sleep(.01); p.reply("ses_one", 20); time.sleep(.01); p.reply("ses_two", 33); k.read(); k.read()
+    same(used(), [0, 10, 50, 100, 30], "stamina: a summary once, and another chat"); keep.Keeper(p.dir, p.key).read(); same(len(used()), 5, "stamina: nothing twice after a restart")
+    text = b"".join(read(f) or b"" for f in glob.glob(p.home + "/*") if not f.endswith("secret")); same([w for w in (b"ses_one", b"ses_two", b"secret words", b"r8") if w in text], [], "stamina: neither text nor names of chats")
+    was = os.environ.get("OPENCODE_CONFIG_CONTENT"); rooms = []
+    try:
+        for size in ('{"providers":{"llamacpp":{"models":{"m":{"limit":{"context":%s}}}}}}' % n for n in ("65536", "262144", "null", '"x"', "1000")): os.environ["OPENCODE_CONFIG_CONTENT"] = size; rooms.append(keep.room())
+        for bad in ("{", "[]", '{"mcp":{}}', '{"providers":{"llamacpp":{"models":{}}}}'): os.environ["OPENCODE_CONFIG_CONTENT"] = bad; rooms.append(keep.room())
+        del os.environ["OPENCODE_CONFIG_CONTENT"]; rooms.append(keep.room())
+    finally:
+        if was is None: os.environ.pop("OPENCODE_CONFIG_CONTENT", None)
+        else: os.environ["OPENCODE_CONFIG_CONTENT"] = was
+    same(rooms, [39536, 200000, 200000, 200000, 1] + [200000] * 5, "stamina: the same room as in the sidebar")
+    db = sqlite3.connect(f"{p.dir}/{STORES[0]}", isolation_level=None); db.execute("DROP TABLE session_message"); db.close(); n = len(p.acts()); p.tool("grep x y"); k.read(); k.read()
+    same((len(p.acts()) - n, (read(p.home + "/error.log") or b"").count(b"\n")), (1, 1), "stamina: a store without it costs no work, and is noted once")
+
+
 def seen_is_checked(p):
     p.open(); now, forms = time.time(), ["Egg", "Nib", "Borer", "Anvilhorn"]
     for n in (1, 2, 3): life.add(p.key, {"k": "evolve", "ts": now, "n": n, "from": forms[n - 1], "to": forms[n], "pick": "Maker" if n > 1 else "", "mix": {}, "job": "", "trait": ""})
@@ -181,6 +205,17 @@ def seen_is_checked(p):
         k.show(); got[text[:9]] = [m["n"] for m in life.live(p.key)["moves"]]
     same(got, {"2": [3], "3": [], "0": [1, 2, 3], "1\n": [2, 3], **{t: [1, 2, 3] for t in ("99", "-1", "x", "", "٢", "2" * 9)}}, "seen_is_checked")
     os.remove(p.path(".seen")); k.show(); same((len(life.live(p.key)["moves"]), life.live(p.key)["art"]), (3, look("Anvilhorn")), "seen_is_checked: none yet. The picture is of the present form")
+
+
+def watched_is_noted(p):
+    p.open(); now, seen = time.time(), lambda: [(r["n"], round(r["ts"])) for r in life.load(p.key) if r["k"] == "seen"]
+    evolve = lambda n, ts, a, b: life.add(p.key, {"k": "evolve", "ts": ts, "n": n, "from": a, "to": b, "pick": "", "mix": {}, "job": "", "trait": ""})
+    def write(n):
+        with open(p.path(".seen"), "w") as f: f.write(str(n))
+    evolve(1, now - 9000, "Egg", "Nib"); k = keep.Keeper(p.dir, p.key); k.read(); same(seen(), [], "watched_is_noted: not before it was")
+    k.records[0]["ts"] = min(k.records[0]["ts"], now - 9999); write(1); k.read(); k.read(); same([(n, abs(ts - now) < 60) for n, ts in seen()], [(1, True)], "watched_is_noted: once, with the time, though it had waited since an earlier session")
+    evolve(2, now - 5000, "Nib", "Borer"); write(2); k = keep.Keeper(p.dir, p.key); k.read(); same(seen()[1:], [(2, round(now - 5000))], "watched_is_noted: one from before that was recorded counts from its own date")
+    write(7); k.read(); same(len(seen()), 2, "watched_is_noted: a number that cannot be is not")
 
 
 def last_reading(p):
@@ -325,7 +360,7 @@ def the_ai_cannot_reach_it(_):
     finally: srv.shutdown(); shutil.rmtree(k.dir, ignore_errors=True); shutil.rmtree(S.T, ignore_errors=True)
 
 
-tests = [old_project_gets_an_egg, retired_comes_back, reads_only_new, cut_off, has_limits, bad_history, follows_the_store, one_keeper, takes_over, no_websites, seen_is_checked, last_reading, ends_with_parent, bad_store, slow_store, closed_folder, chat_opens_anyway, the_ai_cannot_reach_it]
+tests = [old_project_gets_an_egg, retired_comes_back, reads_only_new, cut_off, has_limits, bad_history, follows_the_store, one_keeper, takes_over, no_websites, stamina, seen_is_checked, watched_is_noted, last_reading, ends_with_parent, bad_store, slow_store, closed_folder, chat_opens_anyway, the_ai_cannot_reach_it]
 try:
     for t in tests:
         if sys.argv[1:] and t.__name__ not in sys.argv[1:]: continue

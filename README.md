@@ -46,15 +46,15 @@ Already have critter? `brew install bananastems/tap/critter` adds the `critter` 
 ## Your critter
 
 <p align="center">
-  <img src="docs/evolution.gif" width="640" alt="A critter in its tank glows, changes shape and stands there in its next form">
+  <img src="docs/evolution.gif" width="640" alt="A click on Evolve: the critter in its tank glows, melts into light and lands in its next form">
 </p>
 
 Each project starts with an egg. It hatches when the AI finishes its first task, and then grows: Baby, Teen, Adult, Titan, Myth.
 
-- **The work shapes it.** Searching and reading, building, and writing documents each lead to different forms.
+- **Luck picks its next form.** Hard work and long chats shift the odds.
 - **Hard problems count most.** Trying many ways to solve one problem makes it grow. Doing the same thing again earns nothing.
 - **It shows what the AI is doing.** It hops when the AI needs you and wears a bandage while tests fail.
-- **It waits for you.** If you are away when it changes, it acts strangely until you press **Watch it**.
+- **It waits for you.** When it is ready to change, an **Evolve** button appears beside its name. Press it and watch. The next change comes at least 6 hours later.
 - **It cannot die.** There is no hunger and there are no streaks. When a project is finished you can retire its critter, and it passes one trait on to your next egg.
 
 Press **C** in critter for its life so far, the field guide and the critters you have retired. There are 17 to find.
@@ -98,7 +98,7 @@ Type what you want and press Enter. The sidebar shows what is going on:
 
 | Type | What happens |
 |---|---|
-| `/projects`, or click Back to projects | Back to critter's window |
+| `/projects`, or click PROJECTS in the sidebar | Back to critter's window |
 | `/new` | A new chat in this project |
 | `/sessions` | The project's earlier chats |
 | `/methhead`, `/tor`, `/proxy` | The same switches as in the sidebar |

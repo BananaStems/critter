@@ -8,11 +8,14 @@ T = os.path.realpath(tempfile.mkdtemp(prefix="critter-life-")); os.environ["CRIT
 ROOT = os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."); sys.path.insert(0, ROOT + "/scripts/critters")
 import life, score
 from cast import CAST, MARKS
+from collections import Counter
 from score import Action
 
 results = []
 DAY0 = int(time.mktime((2025, 6, 2, 0, 0, 0, 0, 0, -1)))
 RNG = random.Random(1)
+DRAW = life.draw; life.draw = lambda *_: "Scout"   # most tests are about when a critter changes: no luck there, and no wait
+GAP, life.GAP = life.GAP, (0, 0)
 NOW = DAY0 + 100 * 86400
 git = lambda folder, *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", "-C", folder, *a], check=True, capture_output=True, env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"})
 
@@ -32,6 +35,16 @@ def project(name, commit=True):
     return folder
 
 
+def watched(*evolutions): return [{"k": "seen", "ts": e["ts"], "n": e["n"]} for e in evolutions]
+
+
+def all_(records, now):
+    """Every evolution that is due when the user watches each at once."""
+    due = []
+    while new := life.grow(records + due + watched(*due), now): due += new
+    return due
+
+
 class Work:
     """Records with exact numbers: each task has a day of its own, 3 angles an hour."""
     def __init__(self, heir=None): self.day = 0; self.records = [{"k": "hatch", "ts": DAY0, "line": "Loam", "mark": "", "heir": heir}]
@@ -47,7 +60,7 @@ class Work:
         for i in range(angles): self.act(1 + i // 3 + i % 3 / 10, f"{self.day}-{i}", habit)
         return self.done(20, f"job {self.day}") if solved else self
 
-    def grow(self, now=NOW): due = life.grow(self.records, now); self.records += due; return due
+    def grow(self, now=NOW): due = all_(self.records, now); self.records += due + watched(*due); return due
 
     def name(self): return life.view(self.records)["name"]
 
@@ -83,14 +96,14 @@ def one_step_at_a_time():
     w.grow(DAY0 + 2 * 86400); same(w.name(), "Nib", "one_step_at_a_time: a Baby first")
     for h in ("Scout", "Maker", "Maker", "Keeper"): w.task(17, h)
     for _ in range(5): w.task(14, "Maker")
+    life.draw, was = lambda born, n, hard, long: {2: "Scout", 3: "Maker", 4: "Keeper"}[n], life.draw
     due = w.grow(); same([(e["n"], e["from"], e["to"], e["pick"]) for e in due], [(2, "Nib", "Periscrawl", "Scout"), (3, "Periscrawl", "Pathwright", "Maker"), (4, "Pathwright", "Tricrown", "Keeper")], "one_step_at_a_time")
     check(due[0]["ts"] < due[1]["ts"] < due[2]["ts"], "one_step_at_a_time: each at the time it was reached")
-    same(life.view(w.records)["shaped"], "Keeper, then Maker, then Scout", "one_step_at_a_time: what shaped it")
     one, steps = Work().records + w.records[1:4 + 1], []   # the same work, read piece by piece
     for r in [r for r in w.records if r["k"] in ("act", "done")]:
         if r not in one: one.append(r)
-        one += (new := life.grow(one, r["ts"])); steps += new
-    same([e for e in steps if e["n"] > 1], due, "one_step_at_a_time: the same life, however often it is read")
+        one += (new := all_(one, r["ts"])) + watched(*new); steps += new
+    same([e for e in steps if e["n"] > 1], due, "one_step_at_a_time: the same life, however often it is read"); life.draw = was
 
 
 def left_alone():
@@ -98,17 +111,75 @@ def left_alone():
     late = time.time() - DAY0 - 2 * 86400; [r.update(ts=r["ts"] + late) for r in w.records]; same((life.view(w.records)["ordeals"], life.view(w.records)["traits"]), (1, []), "left_alone: one still going on has none yet")
 
 
-def pick_is_ordeal_effort():
+def hard_is_ordeal_effort():
     w = Work().task(14).task(10).task(16, "Maker")
     for _ in range(6): w.task(6)
-    due = w.grow(); same((due[2]["pick"], due[2]["to"], due[2]["job"]), ("Maker", "Pathwright", "job 3"), "pick_is_ordeal_effort")
-    same((sum(due[2]["mix"].values()), due[2]["mix"]["Scout"] > 0, due[2]["mix"]["Keeper"]), (100, True, 0), "pick_is_ordeal_effort: the mix is of all work")
+    due = w.grow(); same((due[1]["mix"], due[2]["job"], due[2]["mix"]["stamina"], 0 < due[2]["mix"]["hard"] < 100), ({"hard": 0, "stamina": 0}, "job 3", 0, True), "hard_is_ordeal_effort: the share of the work since the last change")
+    w = Work().task(3)
+    for _ in range(9): w.task(17)
+    same([e["mix"]["hard"] for e in w.grow()], [0, 100, 100, 83], "hard_is_ordeal_effort: nothing but Ordeals. The one still going on at the last change is none yet")
 
 
-def pick_without_new_ordeal():
+def without_new_ordeal():
     w = Work().task(16, "Keeper")
     for _ in range(9): w.task(10)
-    due = w.grow(); same([(e["pick"], e["to"]) for e in due[1:]], [("Keeper", "Bookworm"), ("Keeper", "Vaultback")], "pick_without_new_ordeal")
+    due = w.grow(); same([(e["to"], e["job"]) for e in due[1:]], [("Periscrawl", "job 1"), ("Farseer", "job 1")], "without_new_ordeal")
+
+
+def stamina_since_the_change():
+    def life_(*chats):
+        w = Work().task(3).task(17).task(17).task(17); w.records += [{"k": "chat", "ts": DAY0 + day * 86400, "id": id, "used": used} for day, id, used in chats]; return [e["mix"]["stamina"] for e in w.grow()]
+    same(life_(), [0, 0, 0], "stamina_since_the_change: a diary from before it was recorded")
+    same(life_((1.05, "a", 20), (1.06, "a", 80), (2.05, "a", 90), (2.1, "b", 10), (3.05, "c", 40), (99, "d", 100)), [80, 50, 40], "stamina_since_the_change: the fullest of each chat, on average, and none that came later")
+    same(life_((1.05, "a", 60)), [60, 60, 60], "stamina_since_the_change: without news, the last known"); same(life_((1.05, "a", 10 ** 9), (-5, "b", 0)), [100, 100, 100], "stamina_since_the_change: a made-up number, and a chat from before the egg")
+
+
+def draw_odds():
+    for hard, long, want in ((0, 0, (50, 25, 25)), (1, 0, (25, 50, 25)), (0, 1, (25, 25, 50)), (1, 1, (20, 40, 40)), (.5, .5, (33, 33, 33))):
+        got = Counter(DRAW(DAY0 + i, 2, hard, long) for i in range(20000)); share = [100 * got[f] / 20000 for f in life.FAMILIES]
+        check(all(abs(a - b) < 2 for a, b in zip(share, want)), f"draw_odds: hard work {hard}, stamina used {long}: {[round(x, 1) for x in share]}, wanted {want}")
+    same(len({DRAW(DAY0 + .123, 3, .4, .6) for _ in range(99)}), 1, "draw_odds: one egg cannot draw again")
+
+
+def lives_differ():
+    life.draw, was = DRAW, life.draw
+    try:
+        lives, work = [], Work()
+        for _ in range(16): work.task(17)
+        for i in range(300):   # the same hard work each time, from another egg
+            w = Work(); w.records = [{**work.records[0], "ts": DAY0 + i}] + work.records[1:]; lives.append(tuple(e["to"] for e in w.grow()))
+        myths = Counter(l[-1] for l in lives); check(set(myths) == {"Panoptyr", "Worldwright", "Eonwyrm"} and myths.most_common(1)[0][0] == "Worldwright" and len(set(lives)) > 30, f"lives_differ: {len(set(lives))} lives from the same work, {dict(myths)}")
+        one, steps = [work.records[0]], []
+        for r in work.records[1:]: one.append(r); one += (new := all_(one, r["ts"])) + watched(*new); steps += new
+        same([e["to"] for e in steps], [e["to"] for e in all_(work.records, NOW)], "lives_differ: the same life, however often it is read")
+    finally: life.draw = was
+
+
+def from_before_luck():
+    w = Work().task(16).task(16); old = all_(w.records, NOW)[:2]; old[1].update(pick="Maker", to="Borer", mix={"Scout": 71, "Maker": 29, "Keeper": 0}); h = home("before"); [life.add("0" * 12, r) for r in w.records + old + watched(*old)]
+    w.records = life.load("0" * 12); same((len(w.records), w.name()), (3 + 32 + 4, "Borer"), "from_before_luck: every record is kept, and the form"); w.task(17).task(17)
+    same([(e["from"], e["to"]) for e in w.grow()][:1], [("Borer", "Pathwright")], "from_before_luck: its next change builds on it")
+
+
+def never_two_in_a_row():
+    life.GAP, H = GAP, 3600
+    try:
+        w, steps = Work(), []
+        for _ in range(18): w.task(17)
+        for h in range(24 * 40):   # the machine runs day and night, and the user looks once a day, at nine
+            now = DAY0 + h * H; new = life.grow(w.records, now); w.records += new; steps += new; seen = {r["n"]: r["ts"] for r in w.records if r["k"] == "seen"}
+            if h % 24 == 9: w.records += watched(*({**e, "ts": now} for e in steps if e["n"] not in seen))
+        waits = [(e["ts"] - seen[e["n"] - 1]) / H for e in steps[1:]]; check([e["n"] for e in steps] == [1, 2, 3, 4, 5] and min(waits) >= 6, f"never_two_in_a_row: hours from watching one to the next {[round(x, 1) for x in waits]}")
+        w = Work()
+        for _ in range(12): w.task(17)
+        one = life.grow(w.records, NOW); same([e["n"] for e in one], [1], "never_two_in_a_row: work for all five gives one"); w.records += one
+        same(life.grow(w.records, NOW + 99 * 86400), [], "never_two_in_a_row: the next waits until it was watched, however long")
+        w.records += watched({**one[0], "ts": NOW}); at = life.free(DAY0, 2, NOW); when = lambda now: [(e["n"], e["ts"]) for e in life.grow(w.records, now)]
+        same((when(at - 1), when(at), when(at + 10 ** 6)), ([], [(2, at)], [(2, at)]), "never_two_in_a_row: to the second, and the same however late it is read")
+        w.records.append({"k": "chat", "ts": at - 5, "id": "x", "used": 90}); same(life.grow(w.records, at)[0]["mix"]["stamina"], 90, "never_two_in_a_row: what is done while it waits counts")
+        next(r for r in w.records if r["k"] == "seen")["ts"] = NOW + 10 ** 7; same(len(life.grow(w.records, NOW)), 1, "never_two_in_a_row: a clock that was ahead does not hold it up")
+        gaps = [life.free(DAY0 + i, n, 0) / H for i in range(2000) for n in (2, 3)]; check(6 <= min(gaps) < 6.1 and 23.9 < max(gaps) <= 24 and abs(sum(gaps) / len(gaps) - 15) < .3, f"never_two_in_a_row: 6 to 24 hours, by luck {min(gaps):.1f} {max(gaps):.1f}")
+    finally: life.GAP = 0, 0
 
 
 def myth_and_no_further():
@@ -260,7 +331,7 @@ def full_disk():
     same((life.load(k), glob.glob(h + "/*.damaged-*")), (was, []), "full_disk: no half record stays")
 
 
-tests = [egg_first, easy_stays_teen, adult_needs_both, one_step_at_a_time, left_alone, pick_is_ordeal_effort, pick_without_new_ordeal, myth_and_no_further, never_rewritten, no_old_credit, no_double, renamed, restored, same_name_new_project,
+tests = [egg_first, easy_stays_teen, adult_needs_both, one_step_at_a_time, left_alone, hard_is_ordeal_effort, without_new_ordeal, stamina_since_the_change, draw_odds, lives_differ, from_before_luck, never_two_in_a_row, myth_and_no_further, never_rewritten, no_old_credit, no_double, renamed, restored, same_name_new_project,
          no_first_commit, torn_line, lost_records, all_damaged, marking_odds, legacy_queue, gift_changes_nothing, return_keeps_gift, half_retired, clock_was_ahead, waits_for_the_lock, full_disk]
 try:
     for t in tests:

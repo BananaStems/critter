@@ -359,7 +359,7 @@ try:
         reply[0] = code; packets.clear(); senders.clear()
         r = subprocess.run([KIT + "/scripts/udp", *args], input=send, env={**ENV, "CRITTER_NET": "proxy"}, capture_output=True, timeout=30)
         return r.returncode, (r.stdout + r.stderr).decode()
-    for code, said in ((1, "Another UDP task is running."), (4, "The proxy did not answer."), (5, "The proxy offers no usable UDP."), (7, "UDP works only with the proxy on."), (None, "The proxy did not answer.")):
+    for code, said in ((1, "Another UDP task is running."), (4, "The proxy did not answer."), (5, "The proxy offers no usable UDP."), (6, "The proxy takes no UDP yet, as it does while it serves web pages. Try again in a minute."), (7, "UDP works only with the proxy on."), (None, "The proxy did not answer.")):
         got = udp("9.9.9.9", "1", code=code); check(got == (1, said + "\n") and not packets, f"the filter's answer {code}: {got}")
     got = udp("--wait", "0.5", "9.9.9.9", "7"); check(got == (0, "hi-answer\ntwo\n"), f"each answer is printed, a broken one is not: {got}")
     got = udp("--hex", "--wait", "0.5", "9.9.9.9", "7", send=b"00ff\n 0A\n"); check(got == (0, "00ff0a2d616e73776572\n74776f\n") and packets == [("9.9.9.9", 7, b"\0\xff\n")], f"--hex, both ways: {got} {packets}")

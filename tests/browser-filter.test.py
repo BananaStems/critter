@@ -47,10 +47,10 @@ def listener(reply):
     return s.getsockname()[1], seen
 
 
-def ask(port, host, to, send=b"hello"):
+def ask(port, host, to, send=b"hello", wait=5):
     """What the browser would do: connect through the filter and send something."""
     s = socket.create_connection(("127.0.0.1", port), 5)
-    s.settimeout(5)
+    s.settimeout(wait)
     s.sendall(b"\5\1\0")
     s.recv(2)
     s.sendall(b"\5\1\0\3" + bytes([len(host)]) + host.encode() + to.to_bytes(2, "big"))
@@ -226,6 +226,7 @@ class Proxy:
         self.peers = []  # the port each connection came from, to tell a straight one from one through Tor
         # UDP: the relay's address as named to the client (None: no UDP offered), the sign-in connections, and what arrived.
         self.relay, self.open, self.packets = "127.0.0.1", [], []
+        self.one, self.held, self.banned, self.refused = 0, ("", 0), set(), 0  # one: seconds that the login stays with the address that used it last (0: any address, any time)
         self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.udp.bind(("127.0.0.1", 0))
         threading.Thread(target=self.answer, daemon=True).start()
@@ -273,6 +274,11 @@ class Proxy:
                 c.sendall(b"\1\0")
                 _, command, _, kind = f.exactly(c, 4)
                 host = f.exactly(c, f.exactly(c, 1)[0]).decode() if kind == 3 else socket.inet_ntoa(f.exactly(c, 4))
+                mine = "Tor" if c.getpeername()[1] in via_tor else "straight"
+                if host in self.banned or self.one and self.held[0] != mine and time.time() - self.held[1] < self.one:
+                    self.refused += 1
+                    return c.sendall(b"\5\2\0\1" + bytes(6))
+                self.held = mine, float("inf") if command == 3 else time.time()
                 if command == 3:
                     f.exactly(c, 2)
                     if self.relay is None:
@@ -282,6 +288,7 @@ class Proxy:
                     c.settimeout(None)
                     while c.recv(100):
                         pass
+                    self.held = mine, time.time()
                     return
                 self.requests.append((kind, host, int.from_bytes(f.exactly(c, 2), "big")))
                 c.sendall(b"\5\0\0\1" + bytes(6))
@@ -400,9 +407,9 @@ def fails(net, login, *flags, message, what, program=COPY):
     check(not opened and p.returncode == 1 and err.decode() == message + "\n", f"{what}: {p.returncode} {err.decode()[-300:]!r}")
 
 
-def through(port, host="site.test", to=443):
+def through(port, host="site.test", to=443, wait=5):
     try:
-        return ask(port, host, to)
+        return ask(port, host, to, wait=wait)
     except OSError:
         return None
 
@@ -498,10 +505,10 @@ check(through(start("tor2"), "localhost", other[0]) != (0, b"got hello") and oth
 
 
 # UDP: SOCKS5 command 3, on the proxy routes only.
-def associate(port):
+def associate(port, wait=5):
     """Asks the filter for UDP; returns the connection that holds it, the reply code, and the address it names."""
     s = socket.create_connection(("127.0.0.1", port), 5)
-    s.settimeout(5)
+    s.settimeout(wait)
     s.sendall(b"\5\1\0")
     f.exactly(s, 2)
     s.sendall(b"\5\3\0\1" + bytes(6))
@@ -709,6 +716,68 @@ check(f.exactly(s, 10)[1] == 0 and s.recv(4) == b"", "a proxy connection that ha
 
 # Dead means silent both ways: traffic in one direction keeps the other open. Each peer closes as soon as it sees a half-close.
 PIECE = b"x" * 1000
+
+
+# The owner's proxy takes one address at a time. With Tor on UDP comes from another one than the web, so each has to wait for the other.
+proxy.one = 3
+p, port, opened = run("tor-proxy", login_file(), "--local-proxy")
+one, code = again(port)
+one.close()
+time.sleep(.2)
+count, began, got = proxy.refused, time.time(), through(port, wait=40)
+check(code == 0 and got == (0, b"got hello") and proxy.refused > count and time.time() - began < 9, f"after UDP a page waits until the proxy takes Tor's address again: {got} {time.time() - began:.1f} s")
+count, began = proxy.refused, time.time()
+one, code, _ = associate(port, 20)
+check(code == 0 and proxy.refused > count and time.time() - began < 9, f"after a page UDP waits in the same way: {code} {time.time() - began:.1f} s")
+one.close()
+time.sleep(.2)
+# UDP task after task, each before the proxy lets go: the page must get its turn.
+page, busy = [], threading.Event()
+def tasks():
+    while not busy.is_set():
+        try:
+            s, _, _ = associate(port, 40)
+        except OSError:  # the filter has ended
+            return
+        time.sleep(.3)
+        s.close()
+worker = threading.Thread(target=tasks, daemon=True)
+worker.start()
+time.sleep(.5)
+began, got = time.time(), through(port, wait=40)
+busy.set()
+check(got == (0, b"got hello") and time.time() - began < 15, f"a page gets its turn between UDP tasks: {got} {time.time() - began:.1f} s")
+# A program that is gone does not hold up the next one.
+worker.join(30)
+proxy.one = 5
+through(port, wait=40)
+gone = socket.create_connection(("127.0.0.1", port), 5)
+gone.sendall(b"\5\1\0")
+f.exactly(gone, 2)
+gone.sendall(b"\5\3\0\1" + bytes(6))
+time.sleep(.5)
+gone.close()
+time.sleep(1.5)
+one, code, _ = associate(port, 20)
+check(code == 0, f"a UDP request whose program has ended gives up its place: {code}")
+one.close()
+end(p)
+# Pages that never let go of the login.
+SHORT = T + "/short-patience.py"
+open(SHORT, "w").write(open(COPY).read().replace("PATIENCE = 30, 45", "PATIENCE = 30, 3"))
+proxy.one = 60
+p, port, opened = run("tor-proxy", login_file(), "--local-proxy", program=SHORT)
+proxy.held = "Tor", time.time()
+one, code, _ = associate(port, 20)
+check(code == 6, f"a proxy that is still busy with pages has a code of its own: {code}")
+one.close()
+end(p)
+proxy.one, proxy.banned = 0, {"banned.test"}
+p, port, opened = run("tor-proxy", login_file(), "--local-proxy")
+count, began, got = proxy.refused, time.time(), through(port, "banned.test")
+check(got and got[0] == 2 and proxy.refused == count + 1 and time.time() - began < 2, f"a site that the proxy never opens is refused at once: {got}")
+end(p)
+proxy.banned = set()
 
 
 def half_closed(c, wait):

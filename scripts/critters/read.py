@@ -93,8 +93,8 @@ def _path(project, inside, kind):
 
 
 @contextlib.contextmanager
-def _opened(project, store, table):
-    """A chat list, open for reading, or None if it is not there. Refused if this table is not a plain one."""
+def _opened(project, store, *tables):
+    """A chat list, open for reading, or None if it is not there. Refused if one of these tables is not a plain one."""
     path = _path(project, store, stat.S_ISREG)
     if not path: yield None; return
     beside = [_path(project, store + end, stat.S_ISREG) for end in ("-wal", "-shm", "-journal")]
@@ -104,9 +104,10 @@ def _opened(project, store, table):
         try:
             db.execute("PRAGMA trusted_schema = OFF")
             db.text_factory = bytes
-            if db.execute("SELECT count(*) FROM sqlite_master WHERE name = ? AND type = 'table' AND rootpage > 0", (table,)).fetchone() != (1,): raise Refused("the chat list has another form")
-            # A computed column would run what the AI wrote into it, for as long as it likes.
-            if any(c[6] for c in db.execute(f"PRAGMA table_xinfo({table})")): raise Refused("the chat list has another form")
+            for table in tables:
+                if db.execute("SELECT count(*) FROM sqlite_master WHERE name = ? AND type = 'table' AND rootpage > 0", (table,)).fetchone() != (1,): raise Refused("the chat list has another form")
+                # A computed column would run what the AI wrote into it, for as long as it likes.
+                if any(c[6] for c in db.execute(f"PRAGMA table_xinfo({table})")): raise Refused("the chat list has another form")
             yield db
         finally: db.close()
     except sqlite3.Error as e: raise Refused(f"the chat list cannot be read ({type(e).__name__})")
@@ -121,6 +122,24 @@ def actions(project, since=0):
                 a = _action(project, *row)
                 if a: found[a.id] = a
     return sorted(found.values(), key=lambda a: a.ts)
+
+
+def chats(project, since, room):
+    """How full the chats were: (ts, updated, id, percent) of each reply, oldest first, and 100 for each summary, under an id of its own.
+    room: the tokens at which a chat is summarised. The AI's helpers have chats of their own, which are left out. No text leaves the store."""
+    project, found = os.path.realpath(project), {}
+    for store in STORES:
+        with _opened(project, store, "session_message", "session_v2") as db:
+            for id, chat, ts, updated, summary, data in db.execute("""SELECT id, session_id, time_created, time_updated, type = 'compaction',
+                    CASE WHEN typeof(data) = 'text' AND json_valid(data) THEN json_extract(data, '$.status', '$.tokens.input', '$.tokens.output', '$.tokens.reasoning', '$.tokens.cache.read', '$.tokens.cache.write') END
+                    FROM session_message WHERE type IN ('assistant', 'compaction') AND time_updated >= ? AND session_id IN (SELECT id FROM session_v2 WHERE parent_id IS NULL) LIMIT ?""", (since, MOST)) if db else ():
+                try:
+                    status, *tokens = json.loads(data)
+                    if summary and status != "completed": continue
+                    used, ts = 100 if summary else min(100, round(100 * sum(tokens) / room)), ts / 1000
+                    if used > 0 and 0 < ts < 1e11 and isinstance(updated, int): found[id] = ts, updated, (id if summary else chat).decode(), used
+                except (ValueError, TypeError, AttributeError, OverflowError, RecursionError): pass   # no reply yet, or damaged
+    return sorted(found.values())
 
 
 def about(project):

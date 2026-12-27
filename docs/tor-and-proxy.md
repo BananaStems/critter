@@ -6,7 +6,7 @@ How to hide your IP address from the websites the AI opens, and what each way do
 
 ## Tor
 
-Press **T** in critter, or click Tor in the sidebar of a chat. In a chat, the same chat closes and opens again in the new mode, with anything you had half typed. That takes a few seconds, or up to about a minute if Tor has to start.
+Press **T** in critter, or click Tor in the sidebar of a chat. In a chat, the same chat closes and opens again in the new mode, with anything you had half typed. That takes a few seconds, or up to about a minute if Tor has to start. critter stops Tor again when you close its last window. A Tor that was running already is left alone.
 
 **Tor** hides your IP address from the websites the AI opens. It is for authorised testing only. With the [proxy](#proxy) on too, websites see the proxy's address, and UDP skips Tor.
 
@@ -59,6 +59,7 @@ With Tor on as well, web traffic goes through Tor first and then to the proxy.
 UDP sends single small messages without a connection, for things such as asking a game server for its status or a time server for the time. It works only with the proxy on. The AI has a small tool for it, and other programs can use it only if they support UDP through a SOCKS5 proxy (at `127.0.0.1:9224`, to numeric IPv4 addresses). Most programs do not, and stay blocked.
 
 - **UDP always goes straight from your Mac to the proxy, also with Tor on,** as Tor carries none. The first use shows the proxy company your IP address, under the same login as the sites you visit, so it can tie the two together. Nothing goes straight before a program asks for UDP.
+- With Tor on too, some proxies take UDP and web pages only in turn, as they arrive from two addresses. critter then waits and tries again: a page right after UDP can take up to half a minute, and UDP right after a page about 10 seconds.
 - Each time a chat opens, UDP reaches at most 256 addresses and three ports on each, one task at a time.
 - What is in the messages travels unencrypted unless the program encrypts it.
 - A message can get lost, so no answer does not prove that nothing is there.

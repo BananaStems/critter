@@ -126,8 +126,8 @@ def night():
     check(o.until(lambda s: "The goal is met" in s and "The shed stands" in s and OFF(s)), "the judge says done: OFF, and the reason shows")
     play(m); o.type("thanks"); said = asked(o, 1)
     check(said.rfind(GONE) > said.rfind(RULES) > 0, "the next request withdraws the rules")
-    on(o, ["slow"]); f = f"{T}/night/cfg/plugins/critter-status/tui.tsx"; src = open(f).read(); open(f, "w").write(src.replace("◄ Back to projects", "◄ Return to projects"))
-    check(o.until("◄ Return to projects", 8) and o.until(ON) and len(awake(o)) == 1, "an update of critter, which loads the plugin again, does not end it")
+    on(o, ["slow"]); f = f"{T}/night/cfg/plugins/critter-status/tui.tsx"; src = open(f).read(); open(f, "w").write(src.replace("◄ PROJECTS", "◄ RETURN"))
+    check(o.until("◄ RETURN", 8) and o.until(ON) and len(awake(o)) == 1, "an update of critter, which loads the plugin again, does not end it")
     o.close(); deaf = f"{T}/night/projects/client-site/deaf"; open(deaf, "w").close()
     o = start("night"); o.until(lambda s: False, 1.5); o.close(); os.remove(deaf)  # a start that cannot remove the rules
     o = start("night", CRITTER_UI="1", CRITTER_SWITCH=T + "/night.req")

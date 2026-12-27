@@ -57,9 +57,9 @@ def boxes(o):
 
 
 def painted(o):
-    """Whether every cell of the sidebar has critter's own background; the tank and the bars have others."""
-    own = {INK[k] for k in ("screen", "track", "text", "warn", "water", "weed", "body", "shade", "outline", "light")}
-    return all(p[0] in own for r in o.pens[1:] for p in r[o.cols - WIDE:]) and {p[0] for r in o.pens[1:] for p in r[o.cols - WIDE:][:2] + r[-2:]} == {INK["screen"]}
+    """Whether every cell of the sidebar has critter's own background; the bars have others, and the tank (half blocks) its own."""
+    own = {INK[k] for k in ("screen", "track", "text", "warn")}
+    return all(p[0] in own for r, q in zip(o.cells[1:], o.pens[1:]) for ch, p in zip(r[o.cols - WIDE:], q[o.cols - WIDE:]) if ch != "▄") and {p[0] for r in o.pens[1:] for p in r[o.cols - WIDE:][:2] + r[-2:]} == {INK["screen"]}
 
 
 def cut(o, *texts):
@@ -79,8 +79,8 @@ def sidebar():
     check([ink.get(w) for w in ("○ error", "○ sign in", "○ connecting")] == [WARN, WARN, TEXT], "error and sign in are warnings")
     Connector.go.set(); check(o.until(has("docs", "● connected")), "a row follows its connector live")
     o.until(lambda s: "Open MCP servers" not in s)  # OpenCode's own pop-ups about them cover the top
-    now = boxes(o); check([b[0] for b in now] == ["GOAL", "STATUS", "CONTEXT", ""] and "◄ Back to projects" in side(o)[now[3][1] + 1], f"without a critter the sidebar has its goal, status, context and the way back, in this order {now}")
-    check(now[3][2] == 38 and all(a[2] + 1 == b[1] for a, b in zip(now, now[1:])) and not "".join(side(o)[1:now[0][1]]).strip() and "client-site" not in "\n".join(side(o)), "they stand on the bottom, with one empty row below them, no gap and no project path")
+    now = boxes(o); check([b[0] for b in now] == ["GOAL", "STATUS", "CONTEXT"] and "◄ PROJECTS ═╝" in side(o)[now[1][2]], f"without a critter the sidebar has its goal, its status with the way back on its edge, and its context, in this order {now}")
+    check(now[2][2] == 38 and all(a[2] + 1 == b[1] for a, b in zip(now, now[1:])) and not "".join(side(o)[1:now[0][1]]).strip() and "client-site" not in "\n".join(side(o)), "they stand on the bottom, with one empty row below them, no gap and no project path")
     check(painted(o), "the whole sidebar has one background")
     check(re.match(r"═══╗", side(o)[now[0][1]][35:]) and all(r[-3:] == "   " for r in side(o)[1:]), "the boxes leave three columns free on the right")
     o.click("○ error"); check(o.until("Search MCP servers", 3), "a click on a connector opens OpenCode's list"); o.close()
@@ -106,15 +106,14 @@ def brain():
 def panel_order():
     o = OpenCode("order", goal="- Launch the site by February.", live=critter("Mapmoth")); o.until(READY); o.type("hello"); o.until("74%")
     def fits(rows):
-        now = boxes(o); gap = "".join(side(o)[now[0][2] + 1:now[1][1]]) if len(now) == 4 else "?"
-        return [b[0] for b in now] == ["IDLE", "GOAL", "STATUS", ""] and now[0][1] == 2 and not gap.strip() and now[2][1] == now[1][2] + 1 and now[3][1] == now[2][2] + 1 and now[3][2] == rows - 2 and "◄ Back to projects" in side(o)[rows - 3] and painted(o)
+        now = boxes(o); gap = "".join(side(o)[now[0][2] + 1:now[1][1]]) if len(now) == 3 else "?"
+        return [b[0] for b in now] == ["IDLE", "GOAL", "STATUS"] and now[0][1] == 2 and not gap.strip() and now[2][1] == now[1][2] + 1 and now[2][2] == rows - 2 and "◄ PROJECTS ═╝" in side(o)[rows - 2] and painted(o)
     check(o.until(lambda s: fits(40), 3), f"at 40 rows the critter is at the top, the rest at the bottom, the free rows between them {boxes(o)}")
     check(o.pens[5][o.cols - WIDE - 1][0] != INK["screen"] and o.pens[5][o.cols - WIDE][0] == INK["screen"], "narrow: the sidebar has 42 of 140 columns, the chat 98")
     o.resize(140, 48); check(o.until(lambda s: fits(48), 5), f"and after growing to 48 {boxes(o)}")
     o.resize(140, 30); o.until("ctrl+p")
-    held = lambda: "◄ Back to projects" in side(o)[27] and "╚" in side(o)[28]
-    check(o.until(lambda s: held() and " IDLE " in side(o)[2] and "Memory" not in s, 5), "at 30 rows the way back is in view, and the rest is cut above it")
-    os.write(o.fd, b"\x1b[<65;115;10M" * 9); check(o.until("║ Brain", 3) and held() and " IDLE " not in o.screen(), "the wheel scrolls the rest"); o.close()
+    check(o.until(lambda s: " IDLE " in side(o)[2] and "Memory" not in s and "◄ projects" in s, 5), "at 30 rows the rest is cut below, and the bottom line still has the way back")
+    os.write(o.fd, b"\x1b[<65;115;10M" * 9); check(o.until("║ Brain", 3) and "◄ PROJECTS" in side(o)[28] and " IDLE " not in o.screen(), "the wheel scrolls to the rest"); o.close()
 
 
 def nothing_cut_off():
@@ -122,8 +121,8 @@ def nothing_cut_off():
     web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Connector); web.daemon_threads = True; threading.Thread(target=web.serve_forever, daemon=True).start()
     mail = {"mail-and-calendar": {"type": "remote", "protocol": "legacy", "url": f"http://127.0.0.1:{web.server_port}/login"}}
     o = OpenCode("uncut", server=Full, mcp=mail, goal=GOAL, live=critter("Worldwright", done=1), CRITTER_SANDBOX="off", CRITTER_SWITCH=f"{T}/uncut.req")
-    o.until(READY); o.type("slow"); o.until("100%"); o.until("○ sign in"); o.click("[turn on]"); o.until("[stop the reply?]", 3)
-    left = cut(o, "Worldwright, Myth", "Stamina 100%", "mail-and-ca… ○ sign in", "Sandbox SANDBOX OFF", "Tor OFF [stop the reply?]", "Methhead OFF [turn on]", "Performance OFF", "AI model ● 48 tok/s", "◄ Back to projects")
+    o.until(READY); o.resize(140, 52); o.type("slow"); o.until("100%"); o.until("○ sign in"); o.click("[turn on]"); o.until("[stop the reply?]", 3)
+    left = cut(o, "Worldwright, Myth", "Stamina 100%", "mail-and-ca… ○ sign in", "Sandbox SANDBOX OFF", "Tor OFF [stop the reply?]", "Methhead OFF [turn on]", "Performance OFF", "AI model ● 48 tok/s")
     check(not left and "service. ║" in re.sub(" +", " ", "\n".join(side(o))), f"no text in the sidebar is cut off {left}"); o.close()
     o = OpenCode("full", server=Full, goal=GOAL); o.until(READY); o.type("hello"); o.until("200,000 of")
     check(not cut(o, "200,000 of 200,000 tokens (100%)"), "nor is a full context, without a critter"); o.close()
@@ -135,7 +134,7 @@ def name():
     each = lambda s: above.add("".join(r[o.cols - WIDE:] for r in s.split("\n")[1:]).split("╔═ GOAL")[0].strip()) if "╔═ GOAL" in s else None
     tab = lambda name, n=1: lambda s: s.split("\n")[0].count(name) == n
     def after(what, *signs):
-        there = all([o.until(w) for w in signs]) and "◄ Back to projects" in side(o)[37]
+        there = all([o.until(w) for w in signs]) and "◄ PROJECTS ═╝" in "\n".join(side(o))
         check(there and above == {""}, f"no name in the sidebar, not even for a moment: {what} {above - {''} or ''}"); above.clear()
     o = OpenCode("name"); o.each = each
     o.until(READY); o.type("hello"); after("a new chat", "Reply number one.", tab("A chat"))
@@ -161,16 +160,16 @@ def animal():
     check(o.until(note, 15) and seen.index("THINKING") < seen.index("DOING"), f"the critter goes from thinking to doing to idle {seen}")
     check(o.until("Launch the site by February.") and "not the goal" not in o.screen(), "the goal comes from the project's brain, that section only")
     def art(): return [pen for r, p in zip(o.cells, o.pens) for ch, pen in zip(r[98:], p[98:]) if ch == "▄"]
-    check(len(art()) == 35 * 11 and all(pen[1] for pen in art()), "the tank is 11 lines, its half blocks underlined, so no thin lines show through")
+    check(len(art()) == 35 * 14 and all(pen[1] for pen in art()), "an egg's tank is 14 lines, its half blocks underlined, so no thin lines show through")
     check(o.until("74%") and re.search("║ Egg +║", o.screen()) and "CONTEXT" not in o.screen(), "below it stand its name and the stamina, and there is no context box")
-    o.live(critter("Panoptyr")); check(o.until("Panoptyr, Myth", 4) and len(art()) == 35 * 11, "the tank is as big for a Myth, and follows the file")
+    o.live(critter("Panoptyr")); check(o.until("Panoptyr, Myth", 4) and o.until(lambda s: len(art()) == 35 * 21, 2), f"a Myth shows in full detail in a tank of 21 lines, and it follows the file {len(art())}")
     open(o.files[1], "r+").write("{half"); o.until(lambda s: False, 1.5); check("Panoptyr, Myth" in o.screen(), "a file that is just being written changes nothing")
     check(re.search(r"Tor +ON", o.screen()) and re.search(r"Performance +ON", o.screen()), "Tor and performance show as on")
     check(re.search(r"Memory +\d+ of \d+ GB", o.screen()) and "48 tok/s" in o.screen(), "memory and model speed show")
     check(o.until(lambda s: re.search(r"◄ projects +Tor +Perf +\d+/\d+ GB", s)), "the bottom line shows the same, short")
     o.type("/compact"); check(o.until("Stamina after the next reply"), "after a summary the stamina is unknown until the next reply")
     o.type("hello"); check(o.until("74%"), "and known again with it")
-    o.click("◄ Back to projects"); check(o.until(None, 5) and o.code == 0, "the sidebar button leaves"); o.close()
+    o.click("◄ PROJECTS"); check(o.until(None, 5) and o.code == 0, "the sidebar button leaves"); o.close()
 
 
 def tired():
@@ -181,15 +180,16 @@ def tired():
 
 def less_motion():
     o = OpenCode("still", live=critter("Nib"), CRITTER_STILL="1"); o.until(READY); o.type("hello"); o.until("74%"); o.until(" IDLE ")
-    tank = lambda: [p[o.cols - WIDE:] for p in o.pens[3:14]]
+    tank = lambda: [p[o.cols - WIDE:] for p in o.pens[3:17]]
     one = tank(); o.until(lambda s: False, 2); check(tank() == one, "with CRITTER_STILL=1 nothing moves"); o.close()
     o = OpenCode("moving", live=critter("Nib")); o.until(READY); o.type("hello"); o.until("74%"); o.until(" IDLE ")
-    one = tank(); o.until(lambda s: False, 2); check(tank() != one, "without it, it does"); o.close()
+    one = tank(); o.until(lambda s: False, 2); check(tank() != one, "without it, it does")
+    drawn = [0]; o.each = lambda s: drawn.__setitem__(0, drawn[0] + 1); o.until(lambda s: False, 4); check(8 < drawn[0] < 32, f"while idle it is drawn 6 times a second, half as often as at work: {drawn[0]} in 4 s"); o.close()
 
 
 def tank(o):
     """The pictures of the critter's tank in the sidebar: how much of it glows, as only an evolution does."""
-    return sum(c == TEXT for r in o.pens[3:14] for p in r[o.cols - WIDE + 3:o.cols - 4] for c in (p[0], p[2]))
+    return sum(bool(c) and c[1] > 235 for r, q in zip(o.cells, o.pens) for ch, p in zip(r[o.cols - WIDE:], q[o.cols - WIDE:]) if ch == "▄" for c in (p[0], p[2]))
 
 
 def glows(o, secs, least=90):
@@ -200,40 +200,38 @@ def glows(o, secs, least=90):
 def life(o): o.click("► LIFE"); return o.until("esc close", 5)
 
 
-def present():
-    """The user is there: an evolution plays by itself, in the tank."""
-    o = OpenCode("present", live=critter("Egg")); o.until(READY); o.type("hello"); o.until("74%"); o.type("half a thought", enter=False)
-    o.live(critter("Nib", moves=moves("Egg", "Nib")))
-    check(glows(o, 5, 40) and "║ Egg" in o.screen() and "esc close" not in o.screen(), "a new evolution plays in the tank, under the old name until it is over, and no page opens")
-    check(o.until("║ Nib, Baby", 8) and o.seen() == "1" and "half a thought" in o.screen() and "strangely" not in o.screen(), f"then the new name is there, descriptor 8 has its number, and half-typed text stays {o.seen()!r}")
-    o.until(lambda s: False, 4); check(not glows(o, 5, 40), "it plays once, though the file still has it")
+def evolves():
+    """It waits for the button, and then everything happens in the sidebar."""
+    o = OpenCode("evolves", live=critter("Egg")); o.until(READY); o.type("hello"); o.until("74%"); o.type("half a thought", enter=False)
+    check(" Evolve " not in o.screen(), "no button without a reason"); o.live(critter("Nib", moves=moves("Egg", "Nib")))
+    check(o.until(lambda s: re.search("║ Egg +Evolve +║", s), 5) and not glows(o, 5, 40) and "Nib" not in o.screen() + o.raw and o.seen() == "0", "it can evolve: a button stands beside its name, nothing plays by itself, and nothing tells into what")
+    y = o.at(" Evolve ")[1]; check(o.pens[y][o.screen().split("\n")[y].index(" Evolve ") + 1][0] == TEXT, "the button has the bright colour")
+    o.click(" Evolve "); check(o.until("Egg is evolving", 2) and o.until(" EVOLVING ", 1) and glows(o, 6, 60) and " Evolve " not in o.screen() and "esc close" not in o.screen() and o.seen() == "0", "a click plays it in the sidebar, and opens no page")
+    check(o.until("It became Nib!", 8) and o.seen() == "1" and "half a thought" in o.screen(), f"then it says what it became, descriptor 8 has its number, and half-typed text stays {o.seen()!r}")
+    check(o.until(lambda s: re.search("║ Nib, Baby +║", s) and " IDLE " in s, 6), "and its name is there")
     check(life(o) and "Egg became Nib." in o.screen(), "the page tells what happened")
-    o.click("[Replay]"); check(o.until("Egg is changing", 3) and o.until("Egg became Nib.", 8) and o.until("[Replay]", 3) and o.seen() == "1", "and plays it again, large")
+    o.click("[Replay]"); check(o.until("Egg is evolving", 3) and "[Replay]" not in o.screen() and o.until("Egg became Nib.", 12) and o.until("[Replay]", 5) and o.seen() == "1", "and plays it again, large")
     os.write(o.fd, b"\x1b"); check(o.until(lambda s: "esc close" not in s, 3), "esc closes the page"); o.close()
 
 
-def away():
-    """Nobody has pressed a key: evolutions wait."""
-    o = OpenCode("away", live=critter("Nib")); o.until(READY); o.type("hello"); o.until("74%"); o.close()
-    o = OpenCode("away", CRITTER_UI="1", live=critter("Nib")); o.until("║ Nib, Baby")
-    o.live(critter("Omenwing", moves=moves("Nib", "Periscrawl", "Farseer", "Omenwing")))
-    check(o.until("It is acting strangely [Watch it]", 4) and not cut(o, "It is acting strangely [Watch it]") and not glows(o, 5) and "Periscrawl" not in o.screen() + o.raw and o.seen() == "0", "evolutions wait, and nothing tells which")
-    y = o.at("[Watch it]")[1]; o.click("[Watch it]"); names = []
-    def order(s):
-        now = re.search(r"(\w+) (?:is changing|became)", s)
-        if now and now[1] not in names[-1:]: names.append(now[1])
-        return "Farseer became Omenwing." in s
-    told = []; o.each = lambda s: told.append(bool("is changing" in s and re.search(r"Shaped by +Scout|Traits +Stubborn", s)))
-    check(o.until(order, 30) and names == ["Nib", "Periscrawl", "Farseer"] and o.seen() == "4", f"a click opens the page, and all three play there, in order {names} {o.seen()!r}")
-    check(told and not any(told), "and the page does not tell the habit and trait before it is over"); o.each = None
-    check(o.until(lambda s: "[Replay]" in s and "strangely" not in s, 5) and "Titan" in o.screen(), "then the critter is what it has become"); o.close()
-    o = OpenCode("away", CRITTER_UI="1", live=critter("Omenwing", moves=moves("Nib", "Periscrawl", "Farseer", "Omenwing")), seen=None)
-    check(o.until("║ Omenwing, Titan") and not glows(o, 6) and "strangely" not in o.screen(), "opened again, nothing plays twice, even if the keeper has not looked yet"); o.close()
-    o = OpenCode("away", CRITTER_UI="1", live=critter("Farseer", moves=moves("Nib", "Periscrawl", "Farseer")), seen="99")
-    check(o.until("strangely", 5), "a number that cannot be counts as none seen"); o.close()
-    o = OpenCode("away", CRITTER_UI="1", CRITTER_STILL="1", live=critter("Farseer", moves=moves("Nib", "Periscrawl", "Farseer")))
-    o.until("strangely"); o.live(critter("Farseer", moves=[{"n": 9, "why": ""}, None, *moves("Nib", "Periscrawl", "Farseer")])); o.until(lambda s: False, 2)  # damaged ones are passed over
-    o.click("[Watch it]"); check(o.until("Periscrawl became Farseer.", 3) and o.seen() == "3", "with less motion the new form simply appears"); o.close()
+def waits():
+    """Nobody presses the button."""
+    o = OpenCode("waits", live=critter("Nib")); o.until(READY); o.type("hello"); o.until("74%"); o.close()
+    o = OpenCode("waits", CRITTER_UI="1", live=critter("Nib")); o.until("║ Nib, Baby")
+    o.live(critter("Farseer", moves=moves("Nib", "Periscrawl", "Farseer"))); o.until(" Evolve ", 4); o.click(" Evolve "); o.until("is evolving", 2); o.until(lambda s: False, 3); o.close()
+    check(o.seen() == "0", "one that is cut off in the middle does not count as watched")
+    o = OpenCode("waits", CRITTER_UI="1", live=critter("Farseer", moves=moves("Nib", "Periscrawl", "Farseer")), seen=None); told = []
+    check(o.until(lambda s: re.search("║ Nib, Baby +Evolve +║", s)), "it waits after the next start"); life(o)
+    check(o.until("It is ready to change.", 3) and re.search(r"Traits +\?", o.screen()), "the page says so, and does not tell the trait")
+    o.each = lambda s: told.append(bool("is evolving" in s and re.search(r"Traits +Stubborn", s))); page = next((r[:98].index(" Evolve ") + 2, y) for y, r in enumerate(o.screen().split("\n")) if " Evolve " in r[:98]); o.click_at(*page)
+    check(o.until("Nib is evolving", 3) and o.until(lambda s: "Periscrawl" in s and "It is ready to change." in s, 14) and o.seen() == "2" and told and not any(told), f"it can evolve on the page too, and the next one has a button of its own {o.seen()!r}"); o.each = None; o.close()
+    o = OpenCode("waits", CRITTER_UI="1", live=critter("Farseer", moves=moves("Nib", "Periscrawl", "Farseer")), seen="3")
+    check(o.until("║ Farseer, Adult") and not o.until(" Evolve ", 2), "one that was watched has none, even if the keeper has not looked yet"); o.close()
+    o = OpenCode("waits", CRITTER_UI="1", live=critter("Farseer", moves=moves("Nib", "Periscrawl", "Farseer")), seen="99")
+    check(o.until(" Evolve ", 5), "a number that cannot be counts as none seen"); o.close()
+    o = OpenCode("waits", CRITTER_UI="1", CRITTER_STILL="1", live=critter("Periscrawl", moves=moves("Nib", "Periscrawl")))
+    o.until(" Evolve "); o.live(critter("Periscrawl", moves=[{"n": 9, "why": ""}, None, *moves("Nib", "Periscrawl")])); o.until(lambda s: False, 2)  # damaged ones are passed over
+    o.click(" Evolve "); check(o.until("║ Periscrawl, Teen", 3) and o.seen() == "2" and not glows(o, 1), "with less motion the new form simply appears"); o.close()
 
 
 def companion():
@@ -241,14 +239,14 @@ def companion():
     o = OpenCode("companion", live=critter("Eonwyrm", **more)); o.until(READY); o.type("hello"); o.until("74%"); life(o)
     row = lambda name, value: re.search(f"{name} +{value}", o.screen())
     check(o.until("52,430 of 200,000 tokens", 3) and row("Stamina", "74%"), "the page has the stamina with its exact tokens")
-    check(all(row(*r) for r in (("Stage", "Myth"), ("Age", "12 days"), ("Shaped by", "Scout, then Keeper"), ("Traits", "Roaming, Stubborn"), ("Marking", "Striped"), ("Ancestor", "Mapmoth, who"), ("Ordeals", "2 survived"))), "and who the critter is")
+    check(all(row(*r) for r in (("Stage", "Myth"), ("Age", "12 days"), ("Traits", "Roaming, Stubborn"), ("Marking", "Striped"), ("Ancestor", "Mapmoth, who"), ("Ordeals", "2 survived"))), "and who the critter is")
     page = "\n".join(r[26:114] for r in o.screen().split("\n")[:-2]); check("XP" not in page and re.findall(r"\d+%", page) == ["74%"] and "[Replay]" not in page, "no XP and no per cent but the stamina's, and nothing to replay yet")
-    wide = [(y, m.start()) for y, r in enumerate(o.screen().split("\n")) for m in re.finditer("▄{45}", r[:97])]
-    check(len(wide) == 23 and len({x for _, x in wide}) == 1, f"the whole picture is there at 140 x 40 {len(wide)}")
+    wide = [(y, m.start()) for y, r in enumerate(o.screen().split("\n")) for m in re.finditer("▄{35}", r[:97])]
+    check(len(wide) == 24 and len({x for _, x in wide}) == 1, f"the whole picture is there at 140 x 40 {len(wide)}")
     os.write(o.fd, b"\x1b"); o.until(lambda s: "esc close" not in s, 3)
-    o.resize(100, 30); o.until("ctrl+p"); o.ctrl_x("b"); o.until("► LIFE", 5); life(o); lit = lambda: sum("▄" * 45 in r for r in o.screen().split("\n"))
+    o.resize(100, 30); o.until("ctrl+p"); o.ctrl_x("b"); o.until("► LIFE", 5); life(o); lit = lambda: sum("▄" * 35 in r[:97] for r in o.screen().split("\n"))
     top = lit(); before = [r[:60] for r in o.screen().split("\n")]; os.write(o.fd, b"\x1b[F"); o.until(lambda s: False, 1)
-    check(5 < top < 23 and "esc close" in o.screen() and [r[:60] for r in o.screen().split("\n")] != before, f"at 100 x 30 the page scrolls {top}"); o.close()
+    check(5 < top < 25 and "esc close" in o.screen() and [r[:60] for r in o.screen().split("\n")] != before, f"at 100 x 30 the page scrolls {top}"); o.close()
 
 
 def context():
@@ -320,11 +318,11 @@ def fresh():
 def running():
     o = OpenCode("running", busy=True)
     o.until(READY); o.type("slow"); o.until(" THINKING ")
-    o.click("◄ Back to projects"); check(o.until(lambda s: "Stop the reply?" in s and "◄ stop the reply?" in s, 5) and o.code is None, "a running reply gives a warning first")
-    check(o.until("◄ Back to projects", 7) and o.code is None, "the warning goes away by itself")
+    o.click("◄ PROJECTS"); check(o.until(lambda s: "Stop the reply?" in s and "◄ stop the reply?" in s, 5) and o.code is None, "a running reply gives a warning first")
+    check(o.until("◄ PROJECTS", 7) and o.code is None, "the warning goes away by itself")
     check("● ready" in o.screen(), "a model too busy to give its speed still shows as ready")
     check("None yet." in o.screen(), "no goal gives a hint")
-    o.click("◄ Back to projects"); o.until("Stop the reply?", 3); o.click("Stop the reply?")
+    o.click("◄ PROJECTS"); o.until("Stop the reply?", 3); o.click("Stop the reply?")
     check(o.until(None, 5) and o.code == 0, "the second press leaves"); o.close()
 
 
@@ -434,7 +432,7 @@ def half_typed():
     by_hand = {"text": "stashed by hand", "files": [], "agents": [], "skills": [], "pasted": [], "mode": "normal"}
     open(f, "w").write(json.dumps({"prompt": by_hand, "timestamp": 1}) + "\n"); o = OpenCode("half", **ui, CRITTER_CHAT=chat)
     o.until("Reply number one."); check(not o.until("stashed by hand", 2) and "stashed by hand" in open(f).read(), "one stashed by hand earlier stays in the stash")
-    o.type("again half typed", enter=False); o.until("again half typed", 3); o.click("◄ Back to projects"); o.until(None, 5); o.close()
+    o.type("again half typed", enter=False); o.until("again half typed", 3); o.click("◄ PROJECTS"); o.until(None, 5); o.close()
     o = OpenCode("half", **ui); check(o.until("again half typed", 8), "it is back after a visit to the projects, too"); o.close()
 
 
@@ -442,7 +440,7 @@ def running_switch():
     o = OpenCode("running-switch", CRITTER_SWITCH=f"{T}/running-switch.req")
     o.until(READY); o.type("slow"); o.until(" THINKING "); o.click("[turn on]")
     check(o.until(lambda s: re.search(r"Tor +OFF .stop the reply\?. *║", s) and "again for Tor" in s, 3) and o.code is None and request("running-switch") is None, "during a reply a switch gives a warning first, and asks for nothing")
-    o.click("◄ Back to projects"); check(o.until("Press again", 3) and "[stop the reply?]" not in o.screen() and o.code is None, "Projects after that warns again")
+    o.click("◄ PROJECTS"); check(o.until("Press again", 3) and "[stop the reply?]" not in o.screen() and o.code is None, "Projects after that warns again")
     o.click("[turn on]"); o.until("[stop the reply?]", 3); o.click("[stop the reply?]")
     check(o.until(None, 5) and o.code == 0 and (request("running-switch") or "").startswith("tor on ses_"), "the second press on the switch goes ahead"); o.close()
     o = OpenCode("running-proxy", CRITTER_SWITCH=f"{T}/running-proxy.req")
@@ -456,9 +454,9 @@ def running_switch():
 
 
 def dragged():
-    o = OpenCode("dragged"); o.until(READY); o.type("hello"); o.until("Reply number one."); o.drag("Reply number one.", "◄ Back to projects")
+    o = OpenCode("dragged"); o.until(READY); o.type("hello"); o.until("Reply number one."); o.drag("Reply number one.", "◄ PROJECTS")
     check(not o.until(None, 1.5) and "Copied to clipboard" in o.screen(), "a text selection that ends on a button is no click")
-    o.click("◄ Back to projects"); check(o.until(None, 5) and o.code == 0, "the click after it is one"); o.close()
+    o.click("◄ PROJECTS"); check(o.until(None, 5) and o.code == 0, "the click after it is one"); o.close()
 
 
 def question():
@@ -472,7 +470,7 @@ def again():
     o = OpenCode("again", server=Counts, CRITTER_UI="1"); f = f"{T}/again/cfg/plugins/critter-status/tui.tsx"; src = open(f).read()
     o.until(READY); o.type("first"); o.until("Reply number one."); o.ctrl_x("n"); o.until("Ask anything"); o.type("second"); o.until("┃  second"); o.until("Reply number one."); o.ctrl_x("1"); o.until("┃  first")
     came = []
-    for word in ("Return", "Walk"): open(f, "w").write(src.replace("◄ Back to projects", f"◄ {word} to projects")); came.append(o.until(f"◄ {word} to projects", 8))
+    for word in ("Return", "Walk"): open(f, "w").write(src.replace("◄ PROJECTS", f"◄ {word.upper()}")); came.append(o.until(f"◄ {word.upper()}", 8))
     o.until(lambda s: False, 1); n = o.model.asked; o.until(lambda s: False, 9.2); n = o.model.asked - n
     check(came == [True, True] and "┃  first" in o.screen() and 2 <= n <= 4, f"changed files are loaded again: the chat stays, and the old ones no longer run {came} {n}"); o.close()
 
@@ -530,4 +528,4 @@ def no_switches():
     check(o.until("Tor was not switched", 3) and not o.until(None, 1), "a request that cannot be written is said, and OpenCode stays open"); o.close()
 
 
-run(sidebar, brain, panel_order, nothing_cut_off, name, animal, tired, less_motion, present, away, companion, context, context_small, goal, small, fresh, running, running_small, dead, routes, switches, switches_small, chats, half_typed, running_switch, dragged, question, again, no_switches, unsandboxed, unsandboxed_small)
+run(sidebar, brain, panel_order, nothing_cut_off, name, animal, tired, less_motion, evolves, waits, companion, context, context_small, goal, small, fresh, running, running_small, dead, routes, switches, switches_small, chats, half_typed, running_switch, dragged, question, again, no_switches, unsandboxed, unsandboxed_small)

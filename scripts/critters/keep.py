@@ -3,12 +3,12 @@
   keep.py <project folder> --open   gives the project an egg, or brings its critter back, and prints the critter's key ("" without one)
   keep.py <project folder>          follows the project until SIGTERM, or until the program that started it has ended
 One keeper at a time holds <key>.lock and writes. What the chat's screens have shown stands in <key>.seen, the number of an evolution."""
-import fcntl, hashlib, hmac, os, random, re, signal, sys, time, traceback
+import fcntl, hashlib, hmac, json, os, random, re, signal, sys, time, traceback
 
 sys.dont_write_bytecode = True   # a cache file new in the kit would count as a change after a session without the sandbox
 import life
 from cast import CAST, look
-from read import HABITS, MOST, Refused, actions, dones
+from read import HABITS, MOST, Refused, actions, chats, dones
 
 EVERY, WAIT = 10, 20   # seconds: between two rounds, and the longest that a chat waits for its critter
 TEXT = 200   # characters of a finished task that are kept
@@ -35,9 +35,21 @@ def secret():
     return found
 
 
+def room():
+    """The tokens at which a chat is summarised, as used() in critter-status/tui.tsx counts them. scripts/agent.sh passes on a context set by hand."""
+    try: size = int(next(iter(json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["providers"]["llamacpp"]["models"].values()))["limit"]["context"])
+    except (KeyError, ValueError, TypeError, AttributeError, StopIteration): size = 262144
+    return max(1, size - (62144 if size >= 262144 else 26000))
+
+
 class Keeper:
     def __init__(self, project, key):
         self.project, self.key, self.records, self.secret, self.shown, self.history, self.full = project, key, life.load(key), secret(), life.live(key), None, False
+        self.room, self.levels = room(), {}
+        for r in self.records:
+            if r["k"] == "chat": self.levels[r["id"]] = max(r["used"], self.levels.get(r["id"], 0))
+        self.before = self.watched()   # watched in an earlier session, and perhaps before that was recorded
+        self.heard = max((int(r["ts"] * 1000) for r in self.records if r["k"] == "chat"), default=0)   # ms: the newest reply counted for stamina
 
     def code(self, text): return hmac.new(self.secret, text.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()[:12]
 
@@ -58,19 +70,35 @@ class Keeper:
         name = lambda r: (r["k"], r.get("id") or r.get("job", "")[:TEXT]); known = {name(r) for r in self.records if r["k"] in ("act", "done")}
         for r in sorted(new, key=lambda r: r.get("updated", r["ts"] * 1000)):   # as `since` goes on from the newest: a round that is cut off must lose nothing
             if name(r) not in known and len(self.records) < MOST: self.add(r); known.add(name(r))
+        if not self.full:
+            try: self.listen(now, born)
+            except Refused as e: note(e)
+        n = self.watched()
+        if n and not any(r["k"] == "seen" and r["n"] == n for r in self.records): self.add({"k": "seen", "ts": next(r["ts"] for r in self.records if r["k"] == "evolve" and r["n"] == n) if n == self.before else now, "n": n})
         for r in life.grow(self.records, now): self.add(r)
         self.history = history; self.show()
+
+    def listen(self, now, born):
+        """Stamina: a record when a chat is new or passes the next 10 percent."""
+        for ts, updated, id, used in chats(self.project, max(int(born * 1000), min(self.heard, int(now * 1000)) - 60_000), self.room):
+            id, used = self.code(id), used // 10 * 10
+            if born <= ts <= now and used > self.levels.get(id, -1) and len(self.records) < MOST: self.add({"k": "chat", "ts": ts, "id": id, "used": used}); self.levels[id] = used
+            self.heard = max(self.heard, updated)
+
+    def watched(self):
+        """The last evolution that the chat's screens have shown, 0 for none and for a number that cannot be: better an evolution twice than none."""
+        try:
+            with open(f"{life.HOME}/{self.key}.seen", "rb") as f: text = f.read(9).strip()
+        except OSError: text = b""
+        n = int(text) if re.fullmatch(rb"[0-9]+", text) else 0
+        return n if any(r["k"] == "evolve" and r["n"] == n for r in self.records) else 0
 
     def add(self, record): life.add(self.key, record); self.records.append(record)
 
     def show(self):
         """Brings the live file up to date, if anything in it has changed."""
         seen = life.view(self.records); events, picture = seen["events"], lambda name: {"art": look(name, seen["mark"]), "mini": look(name, seen["mark"], mini=True), "eyes": CAST[name]["eyes"]}
-        try:
-            with open(f"{life.HOME}/{self.key}.seen", "rb") as f: text = f.read(9).strip()
-        except OSError: text = b""
-        last = int(text) if re.fullmatch(rb"[0-9]+", text) else 0
-        if events and last > events[-1]["n"]: last = 0   # better an evolution twice than none
+        last = self.watched()
         moves = [{**{f: e[f] for f in ("n", "from", "to")}, "why": CAST[e["to"]]["why"], "old": picture(e["from"]), "new": picture(e["to"])} for e in events if e["n"] > last]
         seen.update(key=self.key, project=os.path.basename(os.path.realpath(self.project)), habits=HABITS, moves=moves, **picture(seen["name"]))
         if seen != self.shown: life.save(self.key, seen); self.shown = seen

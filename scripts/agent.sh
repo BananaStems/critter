@@ -8,6 +8,7 @@
 # CRITTER_SANDBOX=off (set by the launcher) opens a project without the sandbox; never with --tor or --proxy.
 # E.g. scripts/agent.sh --tor projects/client-site run --auto "task"
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+[ "$0" = "$ROOT/scripts/agent.sh" ] || exec "$ROOT/scripts/agent.sh" "$@"   # by its full path, or end_tor would not see one started by hand
 cd "$ROOT" || exit 1
 TOR_CHECK="${TOR_CHECK:-$ROOT/scripts/tor-check}"
 TOR_BROWSER="${TOR_BROWSER:-$ROOT/scripts/tor-browser}"
@@ -48,6 +49,7 @@ on_exit() {
   [ "$STOP_OPEN" = 1 ] && "$TOR_BROWSER" stop "$SCRATCH" --open >/dev/null 2>&1
   # Not ended half way either (the trap). It needs the model stopped, which can take 30 s.
   [ -n "${AGENT_DRYRUN:-}" ] || [ ! -e "$HOME/Library/Caches/critter/tor-session" ] || (trap '' HUP INT TERM; exec "$ROOT/scripts/start.sh" --end-tor-chats </dev/null) || LEFT=1
+  [ -n "${AGENT_DRYRUN:-}" ] || [ ! -e "$HOME/Library/Caches/critter/tor-started" ] || (trap '' HUP INT TERM; exec "$ROOT/scripts/start.sh" --end-tor $$ </dev/null)
   "$ROOT/scripts/start.sh" --lpm-restore   # last: this may wait for a password, and the browsers must be gone by then
   [ "$LEFT" = 0 ] || exit 1   # the launcher shows the reason and does not switch
   return 0

@@ -42,10 +42,12 @@ def tor():
 
 
 def performance():
-    w = Critter("performance", lpm=(0, 1)); w.home(); w.type("p"); time.sleep(.3); w.type("\n")
+    services = lambda w: script(w.d + "/bin/brew", f"#!/bin/bash\necho \"$*\" >> '{w.d}/brew'\necho 'Name Status'; echo 'tor started'; echo 'exampledb started'; echo 'other none'\n")
+    w = Critter("performance", lpm=(0, 1), before=services); w.home(); w.type("p"); time.sleep(.3); w.type("\n")
     check(w.until("quits these apps") and w.until("Example App") and w.until("Go back") and not w.read("quit"), "performance mode first names the apps it quits"); w.type("q")
     check(w.home() and not w.read("quit") and not w.read("sudo") and not w.read("sessions"), "Q there changes nothing"); w.type("\n"); w.until("Go back")
     check(w.open() and "perf=1 ui=1 restore= " in w.read("sessions")[-1] + " " and open(w.lpm).read().split() == ["0", "0"], "performance mode turns Low Power Mode off")
+    asked = [l for l in w.read("brew") if "list" not in l]; check(asked == ["services stop exampledb --keep"], f"it stops the services that run, but not Tor, and they come back at the next login: {asked}")  # Homebrew refuses kill for most
     w.ask("tor off ses_p1"); check(w.opened(False, "chat=ses_p1 list=") and "perf=1" in w.read("sessions")[-1] and len(w.read("quit")) == 1 and len(w.read("sudo")) == 1 and open(w.lpm).read().split() == ["0", "0"], "nor does a switch in a chat set it up again")
     w.leave(); w.home(); w.open()
     check("perf=1" in w.read("sessions")[-1] and len(w.read("quit")) == 1 and len(w.read("sudo")) == 1, "a switch neither quits apps nor asks for the password again")
@@ -64,6 +66,18 @@ def closed_window():
     os.kill(first[0], 9); os.close(first[1]); os.waitpid(first[0], 0); w.start(); w.home(); w.type("q")
     check(w.until(None) and lpm() == ["0", "1"], "after a closed window the next start puts Low Power Mode back"); n = len(w.read("sudo"))
     w.start(); w.home(); w.type("q"); check(w.until(None) and len(w.read("sudo")) == n, "and asks for the password only once")
+
+
+def tor_ends():
+    """The Tor that critter started stops with its window: with Q, and with the window's red button."""
+    def ours(w): d = w.d + "/home/Library/Caches/critter"; os.makedirs(d, exist_ok=True); open(d + "/tor-started", "w").write(subprocess.check_output([w.d + "/bin/sysctl", "-n", "kern.bootsessionuuid"], text=True))
+    def stopped(w):
+        done = lambda: "services stop tor --keep" in w.read("brew") and not os.path.exists(w.d + "/home/Library/Caches/critter/tor-started"); end = time.time() + 8
+        while time.time() < end and not done(): time.sleep(.1)
+        return done()
+    w = Critter("tor-quit", before=ours); w.home(); w.type("q"); check(w.until(None) and w.code == 0 and stopped(w), "Q stops the Tor that critter started")
+    w = Critter("tor-closed", before=ours); w.home(); os.close(w.fd); os.waitpid(w.pid, 0); check(stopped(w), "so does closing the window")
+    w = Critter("tor-other"); w.home(); w.type("q"); w.until(None); time.sleep(1); check("services stop tor --keep" not in w.read("brew"), "a Tor that critter did not start stays")
 
 
 def making():
@@ -623,7 +637,7 @@ def fingerprints():
 
 
 # curses sends only the letters that changed, so these tests look for text on a cleared line or for what happened on disk.
-jobs = [threading.Thread(target=guard, args=(f,)) for f in (switching, widening, loading, tor, tor_switch, tor_list, two_projects, tor_down, old_tor, requests, performance, closed_window, making, other_model, folders, updating, changelog, by_hand, proxy, no_sandbox, no_sandbox_left, fingerprints, by_launch, advice, put_back, versions, proxy_login, proxy_screen, proxy_box, proxy_pages, proxy_switch, pasting) if not sys.argv[1:] or f.__name__ in sys.argv[1:]]
+jobs = [threading.Thread(target=guard, args=(f,)) for f in (switching, widening, loading, tor, tor_switch, tor_list, two_projects, tor_down, old_tor, requests, performance, closed_window, tor_ends, making, other_model, folders, updating, changelog, by_hand, proxy, no_sandbox, no_sandbox_left, fingerprints, by_launch, advice, put_back, versions, proxy_login, proxy_screen, proxy_box, proxy_pages, proxy_switch, pasting) if not sys.argv[1:] or f.__name__ in sys.argv[1:]]
 try:
     for j in jobs: j.start()
     for j in jobs: j.join(60)

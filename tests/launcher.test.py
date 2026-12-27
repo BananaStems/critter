@@ -60,11 +60,12 @@ def tanks_whole():
                 for t in range(200):
                     rows = tanks.tank(mini, 3, t, chosen, resting, sign, w, t % 12)
                     if len(rows) != 18 or {len(r) for r in rows} != {w} or outline(rows) not in whole or ("?" in "".join(rows)) != bool(sign) or sign and any(c in "abcw" for c in rows[1]): bad.append((name, w, chosen, resting, t))
-                    if resting and not chosen and "c" not in rows[16]: still.append((name, w, t))
+                    if (not chosen or t % 12 in (0, 7)) and "c" not in rows[16]: still.append((name, w, t))  # it stands on the soil, but for its hop
         for t in range(60):
             rows = tanks.portrait(name, cast.look(name), t); c = "".join(rows).count("c")
             if len(rows) != 36 or {len(r) for r in rows} != {38} or (c != "".join(cast.look(name)).count("c") if t % 30 != 26 else not c): bad.append((name, "in detail", t))
     check(bad == [], f"tanks_whole: every critter whole in every picture {bad[:3]}"); check(still == [], f"rests: on the bottom {still[:3]}")
+    check(all(tanks.portrait("", [], 0) == tanks.portrait("", [], t) for t in range(60)), "dry: nothing in a tank moves but the critter")
     eyes = [n for n, c in cast.CAST.items() if c["eyes"] and tanks.portrait(n, cast.look(n), 26)[2:35] == tanks.portrait(n, cast.look(n), 25)[2:35]]
     check(eyes == [] and all(len(tanks.new(w, on)) == 18 and {len(r) for r in tanks.new(w, on)} == {w} for w in (17, 22) for on in (0, 1)), "they blink, and the last tank has its size")
     check(set("".join(art.LOGO)) == {"t", "."} and "c" not in "".join(tanks.new(22, True)), "logo, plus sign and frame take the text's colour")
@@ -348,7 +349,7 @@ def contrast():
         rgb = (8 + 10 * (n - 232),) * 3 if n >= 232 else [(0, 95, 135, 175, 215, 255)[(n - 16) // d % 6] for d in (36, 6, 1)]
         return sum(k * (v / 255 / 12.92 if v <= 10 else ((v / 255 + .055) / 1.055) ** 2.4) for k, v in zip((.2126, .7152, .0722), rgb))
     ratio = lambda a, b: (max(light(a), light(b)) + .05) / (min(light(a), light(b)) + .05)
-    for what, a, b in (("text", ui.TEXT, ui.SCREEN), ("quiet text", ui.QUIET, ui.SCREEN), ("warnings", ui.WARN, ui.SCREEN), ("the sign in the water", ui.TEXT, ui.WATER)): check(ratio(a, b) >= 4.5, f"contrast: {what} {ratio(a, b):.1f} to 1")
+    for what, a, b in (("text", ui.TEXT, ui.SCREEN), ("quiet text", ui.QUIET, ui.SCREEN), ("warnings", ui.WARN, ui.SCREEN), ("the sign in the tank", ui.TEXT, ui.AIR)): check(ratio(a, b) >= 4.5, f"contrast: {what} {ratio(a, b):.1f} to 1")
 
 
 tests = [tanks_whole, layout, arrows, new_tank, clicks, switches, sandbox_page, back_to_tor, left_out, list_changes, elsewhere_updating, busy, leaving, cuts, project_info, one_line, disk_low, not_spoiled, rests, bad_data, plain, still, grows_once, mouse_given_back, contrast]

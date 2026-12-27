@@ -3,11 +3,14 @@ Each record has k and ts, and by its k:
   hatch   line, mark, heir: the retirement it inherits from ({key, ts, gift, name, mark}), or None
   act     the fields of Action, only with a habit
   done    job, note
-  evolve  n (1 is the Baby), from, to, pick (a habit, "" for the Baby), mix {habit: percent of the work since the last change}, job, trait
+  chat    id, used: how full this chat has been in percent, in steps of 10. A summary is a chat of its own, with 100
+  evolve  n (1 is the Baby), from, to, pick (the family that luck drew, "" for the Baby), mix {hard, stamina: percent since the last change;
+          before 27/12/2026 the percent of each habit}, job, trait
+  seen    n: the user has watched this evolution, or it was over before that was recorded (then with the evolution's own ts)
   retire  gift: the trait it passes on, or ""
   return
 Beside it lies <key>.live.json, with what the screens show. It is written in place: the chat holds it open."""
-import fcntl, json, os, re, time
+import fcntl, json, os, random, re, time
 from collections import Counter
 from contextlib import contextmanager
 
@@ -17,8 +20,10 @@ from score import Action, Done, day, score
 
 HOME = os.environ.get("CRITTER_CRITTERS") or os.path.expanduser("~/Library/Application Support/critter/critters")
 NEED = {2: (300, 0), 3: (1000, 1), 4: (2500, 3), 5: (5000, 6)}   # XP and Ordeals for each stage. The Baby (1) needs a finished task
+GAP = 6, 24   # hours from watching one evolution until the next can come, by luck: never two in a row
 MARKED, INHERITED = 1 / 50, 1 / 4
-FIELDS = {"hatch": {"line": str, "mark": str, "heir": (dict, type(None))}, "done": {"job": str, "note": str}, "retire": {"gift": str},
+FAMILIES = "Scout", "Maker", "Keeper"   # light work, hard work and long chats help them. The names are from when the type of work decided
+FIELDS = {"hatch": {"line": str, "mark": str, "heir": (dict, type(None))}, "done": {"job": str, "note": str}, "chat": {"id": str, "used": int}, "retire": {"gift": str}, "seen": {"n": int},
           "act": {"updated": int, "id": str, "habit": str, "kind": str, "target": str, "failed": bool, "test": bool, "recall": bool},
           "evolve": {"n": int, "from": str, "to": str, "pick": str, "mix": dict, "job": str, "trait": str}}
 
@@ -71,8 +76,9 @@ def hatch(now, heir, rng):
 
 
 def grow(records, now):
-    """The evolutions that are due, oldest first, each at the time it was reached. Writes nothing."""
-    events, past, due = _work(records, now), [r for r in records if r["k"] == "evolve"], []
+    """The evolutions that are due: one, as the next has to wait until it was watched, and then for its gap. Writes nothing."""
+    events, past, due, born = _work(records, now), [r for r in records if r["k"] == "evolve"], [], (_last(records, "hatch") or {"ts": 0})["ts"]
+    chats = [r for r in records if r["k"] == "chat" and r["ts"] >= born]
     while True:
         n = past[-1]["n"] + 1 if past else 1
         if n > max(NEED) or not _reached(n, events): return due
@@ -81,7 +87,18 @@ def grow(records, now):
             half = (few + enough) // 2
             if _reached(n, events[:half]): enough = half
             else: few = half
-        due.append(_evolve(n, events[:enough], past)); past.append(due[-1])
+        when = events[enough - 1].ts
+        if n > 1:
+            seen = next((r["ts"] for r in records if r["k"] == "seen" and r["n"] == n - 1), None)
+            if seen is None: return due
+            when = max(when, past[-1]["ts"], free(born, n, seen if seen <= now else 0))   # the clock was ahead: no wait until that day
+            if when > now: return due
+        due.append(_evolve(n, [e for e in events if e.ts <= when], past, chats, born, when)); past.append(due[-1])
+
+
+def free(born, n, seen):
+    """From when the nth form can come, if the one before was watched at `seen`. The same egg always waits as long."""
+    return seen + 3600 * random.Random(f"{born}:{n}:gap").uniform(*GAP)
 
 
 def view(records):
@@ -89,11 +106,10 @@ def view(records):
     now, born, events = time.time(), _last(records, "hatch") or {}, [r for r in records if r["k"] == "evolve"]
     work, heir, retired = _work(records, now), born.get("heir") or {}, _retired(records)
     ordeals = [p for p in _problems(work, now) if p.ordeal_at is not None]
-    picks = [e["pick"] for e in events if e["pick"]]
     traits = [heir.get("gift")] + [e["trait"] for e in events] + [p.trait for p in ordeals if p.end is not None]   # an open one can still earn another
     return {"name": _name(records), "stage": events[-1]["n"] if events else 0, "mark": born.get("mark", ""),
             "age_days": max(0, (day(retired["ts"] if retired else now) - day(born.get("ts", now))).days),
-            "shaped": ", then ".join(sorted(set(picks), key=lambda h: (-picks.count(h), picks[::-1].index(h)))), "traits": list(dict.fromkeys(t for t in traits if t)),
+            "traits": list(dict.fromkeys(t for t in traits if t)),
             "ancestor": heir.get("name", ""), "gift": heir.get("gift", ""), "ordeals": len(ordeals), "done": sum(isinstance(e, Done) for e in work), "retired": retired, "events": events}
 
 
@@ -197,8 +213,14 @@ def _reached(n, events):
     return sum(p.xp for p in problems) >= xp and sum(p.ordeal_at is not None for p in problems) >= ordeals
 
 
-def _evolve(n, events, past):
-    """The nth evolution, reached with the last of these events."""
+def draw(born, n, hard, long):
+    """The family of the nth form: 2 tickets each, and up to 2 more for hard work, for stamina used, and for neither (both 0 to 1).
+    The same egg always draws the same, so opening a project again cannot change it."""
+    return random.Random(f"{born}:{n}").choices(FAMILIES, [2 + 2 * (1 - max(hard, long)), 2 + 2 * hard, 2 + 2 * long])[0]
+
+
+def _evolve(n, events, past, chats, born, when):
+    """The nth evolution, at this time, from all the work until then."""
     since, all_, job, trait, pick = past[-1]["ts"] if past else 0, _problems(events), "", "", ""
     def angles(problems, after):   # all when there are none after it
         found = [(*a, i) for i, p in enumerate(problems) for a in p.angles]
@@ -206,14 +228,16 @@ def _evolve(n, events, past):
     if n == 1: job = next(e.job for e in events if isinstance(e, Done))
     else:
         problems = all_ if n == 2 else [p for p in all_ if p.ordeal_at is not None]; counted = angles(problems, 0 if n == 2 else since)
-        effort, share, latest = Counter(), Counter(), {}
-        for ts, habit, points, i in counted: effort[habit] += points; share[i] += points; latest[habit] = max(ts, latest.get(habit, 0))
-        pick = max(effort, key=lambda h: (effort[h], latest[h])); biggest = problems[max(share, key=share.get)]
+        share = Counter()
+        for _, _, points, i in counted: share[i] += points
+        biggest = problems[max(share, key=share.get)]
         job, trait = biggest.job, biggest.end is not None and biggest.trait or ""   # an open one can still earn another
-    work, mix, sofar = Counter(), {}, 0
-    for _, habit, points, _ in angles(all_, since): work[habit] += points
-    for h in ("Scout", "Maker", "Keeper"):   # whole percents that make 100 together
-        mix[h] = round(100 * (sofar + work[h]) / max(1, sum(work.values()))) - round(100 * sofar / max(1, sum(work.values()))); sofar += work[h]
+    work, full, chats = angles(all_, since), {}, [c for c in chats if c["ts"] <= when]
+    hard = sum(points for _, _, points, i in work if all_[i].ordeal_at is not None) / max(1, sum(points for _, _, points, _ in work))
+    for c in [c for c in chats if c["ts"] > since] or chats: full[c["id"]] = max(full.get(c["id"], 0), min(100, max(0, c["used"])))
+    long = sum(full.values()) / max(1, len(full)) / 100
+    if n > 1: pick = draw(born, n, hard, long)
+    mix = {"hard": round(100 * hard), "stamina": round(100 * long)}
     picks = {e["n"]: e["pick"] for e in past}; picks[n] = pick
     for i in range(n - 1, 1, -1): picks.setdefault(i, picks[i + 1])   # one that was damaged: the stage still counts
-    return {"k": "evolve", "ts": max(events[-1].ts, since), "n": n, "from": _name(past), "to": form([picks[i] for i in range(2, n + 1)]), "pick": pick, "mix": mix, "job": job, "trait": trait}
+    return {"k": "evolve", "ts": when, "n": n, "from": _name(past), "to": form([picks[i] for i in range(2, n + 1)]), "pick": pick, "mix": mix, "job": job, "trait": trait}

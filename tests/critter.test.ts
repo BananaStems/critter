@@ -1,58 +1,95 @@
 // The sidebar's critter and what it shows, checked without OpenCode: node tests/critter.test.ts
 import { readFileSync } from "node:fs"
-import { evolve, H, INK, lines as height, portrait, tank, W, type Move, type State } from "../scripts/opencode/plugins/critter-status/critter.ts"
+import { createTank, FPS, INK, lines, RIGS, W, type Move, type State } from "../scripts/opencode/plugins/critter-status/critter.ts"
 import { habitOf, stamina, stateOf, type Part } from "../scripts/opencode/plugins/critter-status/signals.ts"
 
 let bad = 0
 const check = (ok: unknown, what: string) => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) bad++ }
 const json = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"))
 const cast = json("../scripts/critters/cast.json"), habits = json("../scripts/critters/habits.json"), names = Object.keys(cast)
-const STATES: State[] = ["waiting", "stuck", "Scout", "Maker", "Keeper", "thinking", "sleep", "idle"], MOVES: Move[] = [...STATES, "happy", "eat", "attack", "walk"]
-const TIMES = [...Array(48).keys()]
-/** Pixels of the outline's colour that this drawing adds to the same picture without a critter. So signs and water do not count. */
-const lines = (rows: string[], draw: (rows: string[]) => number[]) => {
-  const count = (g: string[]) => draw(g).filter((c) => c === INK.outline).length
-  return count(rows) - count(rows.map((r) => ".".repeat(r.length)))
+for (const n of names) cast[n].name = n
+const STATES: State[] = ["waiting", "stuck", "Scout", "Maker", "Keeper", "thinking", "sleep", "idle"], MOVES: Move[] = [...STATES, "ready", "special", "happy", "eat"]
+type Art = { name: string; art: string[]; eyes: any[][]; stage: number }
+const TIMES = [...Array(4 * FPS).keys()].map((i) => i / FPS), IDLE = [...Array(60 * FPS).keys()].map((i) => i / FPS)
+/** The pictures of one move in a tank of its own. */
+const film = (c: Art, move: Move, times = TIMES, hurt = false, free = 0, seed = 7) => { const tank = createTank(seed); return times.map((t) => tank.draw(c, move, t, hurt, free)) }
+const nobody = (c: Art): Art => ({ ...c, art: c.art.map((r) => ".".repeat(r.length)), eyes: [] })
+/** Its own colours, with the lighter and darker edges. A sign has some of them too, with or without a critter. */
+const OWN = new Set([INK.outline, INK.body, INK.shade, INK.light, 0xaed2a8, 0x4a6d4c, 0xf3f1d2, 0xb3b088])
+const flesh = (px: number[]) => px.filter((c) => OWN.has(c)).length
+const size = (rows: string[]) => rows.join("").replace(/\./g, "").length
+
+check(names.every((n) => { const parts = Object.values(RIGS[n]?.parts ?? {}); return RIGS[n] && (parts.length > 1 || cast[n].stage < 1 || n === "Vaultback") && parts.every(([[x0, y0, x1, y1]]) => size(cast[n].art.slice(y0, y1 + 1).map((r: string) => r.slice(x0, x1 + 1))) > 5)
+  && [...(RIGS[n].ears ?? []), ...(RIGS[n].wings ?? [])].every((e) => RIGS[n].parts[e]) }), "rigs: every critter has parts of its own, where its drawing has something")
+const odd = names.flatMap((n) => MOVES.flatMap((m) => [false, true].flatMap((hurt) => [0, 99].filter((free) => film(cast[n], m, m === "idle" ? IDLE : TIMES, hurt, free).some(({ px }) => px.length !== W * 2 * lines(cast[n].stage, free) || px.some((c) => !Number.isInteger(c) || c < 0 || c > 0xffffff))).map(() => `${n} ${m}`))))
+check(!odd.length, `every picture is one of whole colours in the tank's size ${odd.slice(0, 5)}`)
+// A crouch and a stretch change the number of its pixels a little, grass and sparks stand before some, and a widest one brushes the glass.
+const torn = names.flatMap((n) => MOVES.filter((m) => m !== "special").filter((m) => { // sparks stand before it during its trick
+  const all = film(cast[n], m), none = film(nobody(cast[n]), m), full = size(cast[n].art)
+  return all.some(({ px }, i) => { const some = flesh(px) - flesh(none[i].px); return some < full * 0.6 || some > full * 1.3 })
+}).map((m) => `${n} ${m}`))
+check(!torn.length, `whole: every critter is all there, in every move ${torn.slice(0, 8)}`)
+check(names.every((n) => new Set(film(cast[n], "idle", IDLE).map((f) => f.px.join())).size > 100), "alive: an idle critter hardly shows the same picture twice in a minute")
+const same = names.filter((n) => new Set(STATES.map((s) => film(cast[n], s, TIMES.slice(6, 40)).map((f) => f.px.join()).join())).size < STATES.length)
+check(!same.length, `states_differ ${same}`)
+const unhurt = names.flatMap((n) => STATES.filter((m) => { const a = film(cast[n], m), b = film(cast[n], m, TIMES, true); return a.some((f, i) => f.px.join() === b[i].px.join()) }).map((m) => `${n} ${m}`))
+check(!unhurt.length, `the bandage shows in every state ${unhurt.slice(0, 5)}`)
+const long = [0, 1, 2, 3, 4, 5, 1e6]
+check((["happy", "eat", "special"] as Move[]).every((m) => { const f = film(cast.Nib, m, long); return !f[0].done && f[5].done }) && [...STATES, "ready" as Move].every((m) => film(cast.Nib, m, long).every((f) => !f.done)), "moves end, states do not")
+/** The outline's cells, from its own top left corner. */
+const cells = (at: number[][]) => { const x0 = Math.min(...at.map(([x]) => x)), y0 = Math.min(...at.map(([, y]) => y)); return at.map(([x, y]) => [x - x0, y - y0]) }
+const shell = cells(cast.Egg.art.flatMap((r: string, y: number) => [...r].flatMap((c, x) => (c === "c" ? [[x, y]] : [])))), known = new Set(shell.map(String))
+/** Whether all that shows of the outline fits the shell; grass or a spark may cover a little. */
+const whole = (px: number[]) => { const at = cells(px.flatMap((c, i) => (c === INK.outline ? [[i % W, Math.floor(i / W)]] : []))); return at.length > shell.length - 9 && [0, 1, 2, 3].some((dx) => [0, 1, 2, 3].some((dy) => at.every(([x, y]) => known.has(`${x + dx},${y + dy}`)))) }
+const bent = [...STATES, "ready" as Move].filter((m) => !film(cast.Egg, m, m === "idle" ? IDLE : TIMES).every((f) => whole(f.px)))
+check(!bent.length && new Set(film(cast.Egg, "ready").map((f) => f.px.indexOf(INK.outline))).size > 1, `an egg's shell keeps its shape, and rocks ${bent}`)
+check(names.every((n) => { const open = film({ ...cast[n], eyes: [] }, "thinking"); return !cast[n].eyes.length || film(cast[n], "thinking").some((f, i) => f.px.join() !== open[i].px.join()) }), "they blink")
+const calm = names.flatMap((n) => MOVES.filter((m) => { const tank = createTank(7, true); return new Set([0, 0.3, 5, 77].map((t) => tank.draw(cast[n], m, t).px.join())).size > 1 }).map((m) => `${n} ${m}`))
+check(!calm.length, `with less motion nothing moves ${calm.slice(0, 5)}`)
+{ const tank = createTank(7, true), first = tank.draw(cast.Nib, "idle", 0).px.join(), asleep = tank.draw(cast.Nib, "sleep", 1).px.join(); check(first !== asleep && tank.draw(cast.Nib, "idle", 2).px.join() === first, "but another state shows at once") }
+/** A drawing without parts, flush on its right, each row of another width: rows may go or come twice, but none may move against the others. */
+const LONG = [...Array(44).keys()].map((y) => (y < 20 ? 0 : 10 + ((y * 7) % 13))), block: Art = { name: "Nobody", stage: 2, eyes: [], art: LONG.map((n) => "c".repeat(n).padStart(33, ".").padEnd(44, ".")) }
+/** Where the longest stretch of outline in a row begins and ends: signs beside it have short ones (those of thinking and sleep may cover its corner). */
+const run = (row: number[]) => { let best = [0, 0], from = 0; row.forEach((c, x) => { if (c !== INK.outline) from = x + 1; else if (x + 1 - from > best[1] - best[0]) best = [from, x + 1] }); return best }
+const skewed = STATES.filter((m) => m !== "thinking" && m !== "sleep").filter((m) => !film(block, m, m === "idle" ? IDLE : TIMES).every(({ px }) => {
+  const rows = [...Array(px.length / W - 12).keys()].map((y) => run(px.slice(y * W, y * W + W))).filter(([a, b]) => b - a > 9)
+  return rows.length > 5 && [0, 1].some((end) => new Set(rows.map((r) => r[end])).size === 1) && rows.every(([a, b]) => LONG.includes(b - a))
+}))
+check(!skewed.length, `solid: no row of a drawing moves against the others ${skewed}`)
+/** The lowest row of its outline, counted from the bottom of the tank. */
+const foot = (px: number[]) => px.length / W - 1 - Math.floor(px.lastIndexOf(INK.outline) / W)
+check(names.every((n) => [0, 99].every((free) => foot(createTank(7, true).draw(cast[n], "idle", 0, false, free).px) < 4)), "it stands in the soil, not above it")
+check(film(cast.Nib, "idle", [3])[0].px.join() !== film(cast.Nib, "idle", [3], false, 0, 8)[0].px.join(), "another project has another tank")
+check(film({ ...cast.Nib, name: "Nobody" }, "special").every((f) => f.px.length), "a critter that is not known yet can be drawn")
+
+/** How bright, as WCAG counts it. */
+const bright = (c: number) => { const f = (v: number) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * f(c >> 16) + 0.7152 * f((c >> 8) & 255) + 0.0722 * f(c & 255) }
+/** The largest share of the tank that flashes more than 3 times within a second: there and back again by a tenth of white. */
+function flashes(film: number[][]) {
+  const last = film[film.length - 1].length, at = Array(last).fill(-1), way = Array(last).fill(0), turns: number[][] = Array.from({ length: last }, () => [])
+  let worst = 0
+  film.forEach((px, t) => {
+    for (let i = 1; i <= px.length; i++) { // from the soil up, as the tank grows
+      const l = bright(px[px.length - i]), d = l - at[i - 1]
+      if (at[i - 1] < 0) at[i - 1] = l
+      else if (Math.abs(d) >= 0.1) { if (Math.sign(d) !== way[i - 1]) { way[i - 1] = Math.sign(d); turns[i - 1].push(t) } at[i - 1] = l }
+      else if (d * way[i - 1] > 0) at[i - 1] = l
+    }
+    worst = Math.max(worst, turns.filter((u) => u.filter((n) => n > t - FPS).length > 6).length / px.length)
+  })
+  return worst
 }
-const drawn = (rows: string[]) => rows.join("").replace(/[^c]/g, "").length
-const wrong = (test: (name: string, move: Move, t: number) => boolean, moves = MOVES) => names.flatMap((n) => moves.flatMap((m) => TIMES.filter((t) => !test(n, m, t)).map((t) => `${n} ${m} ${t}`))).slice(0, 5)
-
-// What is painted outside the picture lands at -1.
-const outside = wrong((n, m, t) => [false, true].every((hurt) => [false, true].every((egg) => { const { px } = tank(cast[n].mini, m, t, hurt, egg); return px.length === W * H && !(-1 in px) && px.every(Number.isInteger) })))
-check(!outside.length, `nothing_cut ${outside}`)
-const broken = wrong((n, m, t) => lines(cast[n].mini, (g) => tank(g, m, t, false).px) === drawn(cast[n].mini), STATES)
-check(!broken.length, `mini_whole ${broken}`)
-// A mini that is all outline: a tool or sign on top of it would leave fewer. Wide ones too.
-const covered = wrong((n, m, t) => { const full = cast[n].mini.map((r: string) => "c".repeat(r.length)); return lines(full, (g) => tank(g, m, t, false).px) === drawn(full) }, STATES)
-check(!covered.length, `sign_beside ${covered}`)
-const same = names.flatMap((n) => TIMES.filter((t) => new Set(STATES.map((s) => tank(cast[n].mini, s, t, false).px.join())).size < 8).map((t) => `${n} ${t}`))
-check(!same.length, `states_differ ${same.slice(0, 5)}`)
-const unhurt = wrong((n, m, t) => tank(cast[n].mini, m, t, true).px.join() !== tank(cast[n].mini, m, t, false).px.join(), STATES)
-check(!unhurt.length, `the bandage shows in every state ${unhurt}`)
-check(names.every((n) => TIMES.every((t) => tank(cast[n].mini, "idle", t, false).px.slice(-W).every((c) => c === INK.screen))), "the last row is the screen's colour")
-const ends = names.flatMap((n) => (["happy", "eat", "attack", "walk"] as Move[]).filter((m) => tank(cast[n].mini, m, 0, false).done || !tank(cast[n].mini, m, 80, false).done))
-check(!ends.length && STATES.every((s) => !tank(cast.Nib.mini, s, 1e6, false).done), `moves end, states do not ${ends}`)
-const spots = (egg: boolean) => new Set([...Array(600).keys()].map((t) => tank(["c"], "idle", t, false, egg).px.indexOf(INK.outline) % W)).size
-check(spots(false) > 25 && spots(true) === 3, `a critter drifts through its tank, an egg only wobbles ${spots(false)} ${spots(true)}`)
-
-// The detailed picture. A squeezed body leaves out one row, and shut eyes are drawn anew.
-const torn = names.flatMap((n) => (["idle", "happy"] as const).flatMap((m) => TIMES.filter((t) => {
-  const c = cast[n], { px } = portrait(c, m, t), found = lines(c.art, (art) => portrait({ ...c, art, eyes: art === c.art ? c.eyes : [] }, m, t).px)
-  const eyes = c.eyes.reduce((sum: number, [, , w, h]: number[]) => sum + w * h, 0), row = Math.max(...c.art.map((r: string) => drawn([r])))
-  return -1 in px || px.length !== 45 * 2 * height(c.stage) || found > drawn(c.art) + eyes || found < drawn(c.art) - eyes - row || (t % 8 < 3 && t !== 26 && found !== drawn(c.art))
-}).map((t) => `${n} ${m} ${t}`)))
-check(!torn.length, `portrait_whole ${torn.slice(0, 5)}`)
-check(names.every((n) => !cast[n].eyes.length || portrait(cast[n], "idle", 26).px.join() !== portrait({ ...cast[n], eyes: [] }, "idle", 26).px.join()), "they blink")
-
-const STEPS = [["Egg", "Nib"], ...["Periscrawl", "Borer", "Bookworm"].map((n) => ["Nib", n]), ["Bookworm", "Mapmoth"], ["Borer", "Forgehulk"], ["Vaultback", "Tricrown"], ["Tricrown", "Panoptyr"], ["Omenwing", "Eonwyrm"], ["Archivore", "Worldwright"]]
-const off2: string[] = []
-for (const [a, b] of STEPS) for (const mini of [true, false]) {
-  const seen = TIMES.map((t) => evolve(cast[a], cast[b], t, mini)), first = seen.findIndex((p) => p.done), end = (mini ? tank(cast[b].mini, "happy", 0, false) : portrait(cast[b], "happy", 0)).px.join()
-  const changes = seen.map((p, t) => t > 0 && p.px.join() !== seen[t - 1].px.join())
-  if (seen.some((p) => -1 in p.px || p.px.length !== seen[0].px.length) || first < 8 || seen[first].px.join() !== end) off2.push(`${a} ${b} ${mini}`)
-  if (TIMES.some((t) => changes.slice(t, t + 8).filter(Boolean).length > 6)) off2.push(`${a} ${b} ${mini} flashes`) // two changes make a flash: at most 3 a second
+check(flashes([...Array(24).keys()].map((t) => Array(100).fill(t % 2 ? 0xffffff : 0))) === 1 && flashes([...Array(24).keys()].map((t) => Array(100).fill(t % 6 < 3 ? 0xffffff : 0))) === 0, "the count of flashes itself")
+const STEPS = names.flatMap((a) => names.filter((b) => cast[b].stage === cast[a].stage + 1).map((b) => [a, b])), off2: string[] = []
+let worst = 0
+for (const [a, b] of STEPS) for (const free of [0, 99]) {
+  const tank = createTank(7), seen = [...Array(13 * FPS).keys()].map((i) => tank.evolve(cast[a], cast[b], i / FPS, free)), rows = seen.map((p) => p.px.length / W / 2), shown = seen.findIndex((p) => p.shown), done = seen.findIndex((p) => p.done)
+  if (rows[0] !== lines(cast[a].stage, free) || rows[rows.length - 1] !== lines(cast[b].stage, free) || rows.some((n, i) => i && (n < rows[i - 1] || !Number.isInteger(n)))) off2.push(`${a} ${b} size`)
+  if (seen.some((p) => p.px.some((c) => !Number.isInteger(c) || c < 0 || c > 0xffffff)) || shown < 8 * FPS || done <= shown || done > 12.5 * FPS || seen.slice(shown).some((p) => !p.shown)) off2.push(`${a} ${b}`)
+  worst = Math.max(worst, flashes(seen.map((p) => p.px)))
 }
-check(!off2.length, `evolve_whole, with at most 3 flashes a second ${off2}`)
+check(!off2.length && STEPS.length === 1 + 3 + 18 + 24 + 12, `evolve_whole: each step there can be, ${STEPS.length} of them ${off2.slice(0, 5)}`)
+check(worst < 0.25, `no evolution flashes more than 3 times a second over a quarter of the tank ${worst.toFixed(3)}`)
 
 const call = (command: string, exit = 0, status = "completed"): Part => ({ name: "shell", status, exit, input: { command } })
 const looks = json("habits-cases.json").filter((c: any) => { const got = habitOf({ name: c.name, status: "completed", input: c.input }, habits); return got.habit !== c.habit || got.test !== c.test })

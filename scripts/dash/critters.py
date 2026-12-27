@@ -33,14 +33,14 @@ def critter(seen, gone=False):
         events, hidden = [], [m["n"] for m in waiting]
         for e in seen["events"]:
             if e["n"] in hidden: continue
-            mix = ", ".join(f"{habit} {e['mix'][habit]}%" for habit in ("Scout", "Maker", "Keeper") if e["mix"].get(habit))
+            mix = f"hard work {e['mix']['hard']}%, stamina used {e['mix']['stamina']}%" if "hard" in e["mix"] else ""   # a change from before luck decided has none
             what = "First finished task: " if e["n"] == 1 else "Biggest job: " if e["n"] == 2 else "Ordeal: "
             events.append({"date": date(e["ts"]), "old": drawn(e["from"], mark), "new": drawn(e["to"], mark),
-                           "lines": [CAST[e["to"]]["why"], *["Work since the change before: " + mix] * bool(mix), what + (e["job"] or "one that was not finished yet"), *["Trait: " + e["trait"]] * bool(e["trait"])]})
+                           "lines": [CAST[e["to"]]["why"], *["Since the change before: " + mix] * bool(mix), what + (e["job"] or "one that was not finished yet"), *["Trait: " + e["trait"]] * bool(e["trait"])]})
         traits = "Traits: " + ", ".join(seen["traits"]) + "." if seen["traits"] else ""
         family = f"{seen['gift']} comes from {seen['ancestor']}, its ancestor." if seen["gift"] else ""
         story = [("It lived in " if left and not gone else "Its project was deleted: " if gone else "") + seen["project"] + ".", f"{many(seen['age_days'], 'day')} old." + (f" Retired on {date(left['ts'])}" + (f", and passed on {left['gift']}." if left["gift"] else ".") if left else ""),
-                 f"{many(seen['ordeals'], 'Ordeal')} and {many(seen['done'], 'finished task')}." + (f" Shaped by {seen['shaped']}." if seen["shaped"] else ""),
+                 f"{many(seen['ordeals'], 'Ordeal')} and {many(seen['done'], 'finished task')}.",
                  traits, family]
         return {**drawn(name, mark), "events": events, "waiting": bool(waiting), "retired": date(left["ts"]) if left else "", "since": left["ts"] if left else 0, "traits": [str(t) for t in seen["traits"]],
                 "head": f"{kind(name)}{', ' + mark if mark else ''}, {many(seen['age_days'], 'day')} old", "family": f"{traits} {family}".strip(), "story": [s for s in story if s], "key": seen["key"]}
@@ -93,7 +93,7 @@ class Pages:
     def show_life(self, rows, cols):
         win, me, at, small = self.win, self.me, self.at[0], self.small; events, width = me["events"], 50 if small else cols - 46
         ui.put(win, 3, 2, ui.cut(self.name, width), ui.C(ui.TEXT) | curses.A_BOLD); ui.put(win, 4, 2, ui.cut(me["head"], width), ui.C(ui.QUIET))
-        now = "It is acting strangely. Open the project to see why." if me["waiting"] else f"Retired on {me['retired']}. Opening the project brings it back." if me["retired"] else "" if events else "It has not changed yet."
+        now = "It is ready to change. Open the project and press Evolve." if me["waiting"] else f"Retired on {me['retired']}. Opening the project brings it back." if me["retired"] else "" if events else "It has not changed yet."
         write(win, 5, 2, width, [now], 2)
         if small:
             for i, e in enumerate(events):

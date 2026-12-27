@@ -24,6 +24,11 @@ LOCAL = False  # --local-proxy, for tests
 UDP = None  # the filter's own UDP port, opened at the start on the proxy routes so that no other program can take it
 ONE = threading.Lock()  # held by the one UDP association
 PORTS = {}  # the UDP ports used on each address, for the life of the filter
+# On tor-proxy the web reaches the proxy from Tor's address and UDP from this Mac's. The owner's proxy takes a login from one address at a
+# time, and refuses the other (code 2) until about 7 to 23 s after the last use (measured 26/12/2026): so each waits for the other.
+LETS_GO, PATIENCE = 30, 45  # seconds
+UDP_USED = [float("-inf")]  # when UDP was last open; inf while it is
+WEB_WAITS = set()  # the threads whose page waits for UDP to end
 # Trackers that the list does not hold.
 EXTRA = {"brandmetrics.com", "clarity.ms", "connect.facebook.net", "eu-1-id5-sync.com", "eu-2-id5-sync.com", "eu-3-id5-sync.com", "eu-4-id5-sync.com", "evgnet.com",
          "id5-tech.io", "inside-graph.com", "intentiq.com", "ophan.co.uk", "permutive.app", "permutive.com", "prmutv.co", "riskified.com", "rtbhouse.com", "snap.licdn.com"}
@@ -125,6 +130,29 @@ def to_proxy(login, net, route):
     return s
 
 
+def ask_proxy(login, net, route, request):
+    """A connection to the proxy that the request went out on, and the first two bytes of its answer."""
+    end = time.monotonic() + PATIENCE
+    try:
+        while True:
+            up = to_proxy(login, net, route)
+            try:
+                up.settimeout(IDLE)
+                up.sendall(request)
+                said = exactly(up, 2)
+            except BaseException:
+                up.close()
+                raise
+            # Without UDP just before, it is the site that the proxy refuses.
+            if net != "tor-proxy" or said[1] != 2 or time.monotonic() > min(end, UDP_USED[0] + LETS_GO):
+                return up, said
+            up.close()
+            WEB_WAITS.add(threading.get_ident())
+            time.sleep(1)
+    finally:
+        WEB_WAITS.discard(threading.get_ident())
+
+
 def check_proxy(login, net):
     """Signs in once before the port opens, and ends the program with the reason if that fails. No website is contacted."""
     def late(*_):
@@ -211,18 +239,45 @@ def relay(c, up, out, ports):
                 pass
 
 
-def udp(c, login, ports: dict):
+def hung_up(c, wait):
+    """Waits, and says whether the program at the other end has gone."""
+    time.sleep(wait)
+    before = c.gettimeout()
+    c.settimeout(0)
+    try:
+        return not c.recv(1, socket.MSG_PEEK)
+    except BlockingIOError:
+        return False
+    finally:
+        c.settimeout(before)
+
+
+def udp(c, login, net, ports: dict):
     """SOCKS5 command 3. The proxy is reached straight, also on tor-proxy: Tor carries no UDP."""
     def answer(code, port=0):
         c.sendall(b"\5" + bytes([code]) + b"\0\1" + socket.inet_aton("127.0.0.1" if port else "0.0.0.0") + port.to_bytes(2, "big"))
     if not ONE.acquire(blocking=False):  # shortcut: one UDP task at a time, per-client sockets when two are needed
         return answer(1)
-    code = 4
+    code, end = 4, time.monotonic() + PATIENCE
     try:
-        with to_proxy(login, "proxy", "") as up, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as out:
-            code = 5
-            up.sendall(b"\5\3\0\1" + bytes(6))
-            head = exactly(up, 4)
+        while WEB_WAITS and time.monotonic() < end:  # task after task would never let a page through
+            if hung_up(c, .2):
+                return
+        while True:
+            up = to_proxy(login, "proxy", "")
+            try:
+                up.sendall(b"\5\3\0\1" + bytes(6))
+                head = exactly(up, 4)
+            except BaseException:
+                up.close()
+                raise
+            if net != "tor-proxy" or head[1] != 2 or time.monotonic() > end:
+                break
+            up.close()
+            if hung_up(c, 1):
+                return
+        with up, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as out:
+            code = 6 if net == "tor-proxy" and head[1] == 2 else 5  # 6: still busy with the web
             there = exactly(up, 6) if head[1] == 0 and head[3] == 1 else None
             proxy = up.getpeername()[0]
             if there and socket.inet_ntoa(there[:4]) in ("0.0.0.0", proxy):  # any other address would see the home IP
@@ -233,12 +288,14 @@ def udp(c, login, ports: dict):
                         UDP.recv(65536)
                 except BlockingIOError:
                     pass
-                code = 0
+                code, UDP_USED[0] = 0, float("inf")
                 answer(0, c.getsockname()[1])
                 relay(c, up, out, ports)
     except OSError:
         pass
     finally:
+        if UDP_USED[0] == float("inf"):
+            UDP_USED[0] = time.monotonic()
         ONE.release()
     if code:  # after the release: the next request may come at once
         answer(code)
@@ -258,25 +315,26 @@ def serve(c, net, names, login=None):
         if head[1] == 3 and net == "tor":
             return c.sendall(b"\5\7\0\1" + bytes(6))
         if head[1] == 3 and net in WAIT:
-            return udp(c, login, PORTS)
+            return udp(c, login, net, PORTS)
         if head[1] != 1 or blocked(host, names) or net in ("proxy", "tor-proxy") and int.from_bytes(port, "big") not in WEB_PORTS:
             return c.sendall(b"\5\2\0\1" + bytes(6))
-        route = os.environ.get("CRITTER_ROUTE", "")
+        route, said = os.environ.get("CRITTER_ROUTE", ""), b""
         try:
             if net == "open":
                 up = socket.create_connection((host, int.from_bytes(port, "big")), 30)
             elif net == "tor":
                 up = socket.create_connection(TOR, 30)
             else:
-                up = to_proxy(login, net, route)
+                up, said = ask_proxy(login, net, route, head + size + raw + port)
         except (OSError, UnicodeError):   # the second: a name that cannot be one, as a..b
             return c.sendall(b"\5\4\0\1" + bytes(6))
         if net == "open":
             c.sendall(b"\5\0\0\1" + bytes(6))
-        else:  # Tor and the proxy speak the same protocol: pass the request on as it came, the answer goes back the same way
-            if net == "tor":
-                sign_in_to_tor(up, route)
+        elif net == "tor":  # Tor and the proxy speak the same protocol: pass the request on as it came, the answer goes back the same way
+            sign_in_to_tor(up, route)
             up.sendall(head + size + raw + port)
+        else:
+            c.sendall(said)
         for s in (c, up):
             s.settimeout(None if net == "tor" else IDLE)   # Tor ends its own streams, and a long download sends nothing our way
         last = [time.monotonic()]

@@ -7,7 +7,7 @@ const net = require("node:net"), dgram = require("node:dgram")
 
 const FILTER = 9224, NAMES = ["1.1.1.1", 53]
 const NO_ANSWER = "no answer (UDP packets can get lost, so this does not mean closed)", SILENT = "The proxy did not answer."
-const REASONS = { 1: "Another UDP task is running.", 5: "The proxy offers no usable UDP.", 7: "UDP works only with the proxy on." } // by the filter's code
+const REASONS = { 1: "Another UDP task is running.", 5: "The proxy offers no usable UDP.", 6: "The proxy takes no UDP yet, as it does while it serves web pages. Try again in a minute.", 7: "UDP works only with the proxy on." } // by the filter's code
 const end = (text, code = 1) => (console.error(text), process.exit(code))
 const usage = () => end("usage: udp [--hex] [--wait <seconds>] <host> <port>   (data on stdin, with --hex as hex digits)", 2)
 

@@ -13,9 +13,9 @@ KEYS = {curses.KEY_LEFT: "KEY_LEFT", curses.KEY_RIGHT: "KEY_RIGHT", curses.KEY_U
         curses.KEY_DOWN: "KEY_DOWN", curses.KEY_ENTER: "KEY_ENTER"}
 # All colours, as xterm-256 numbers. A terminal with 8 colours gets black, green, and yellow for warnings.
 SCREEN, TEXT, QUIET, FRAME, DOTTED, WARN = 234, 151, 108, 65, 238, 167
-WATER, PLANT = 236, 65
+AIR, GLOOM, FERN, STONE, MOSS, SOIL, PEBBLE = 236, 235, 237, 239, 65, 237, 240
 BODY, SHADE, OUTLINE, LIGHT = 108, 65, 233, 187
-PIXEL = {".": SCREEN, "t": TEXT, "d": DOTTED, "l": WATER, "g": PLANT, "a": BODY, "b": SHADE, "c": OUTLINE, "w": LIGHT}
+PIXEL = {".": SCREEN, "t": TEXT, "d": DOTTED, "l": AIR, "k": GLOOM, "f": FERN, "r": STONE, "g": MOSS, "s": SOIL, "p": PEBBLE, "a": BODY, "b": SHADE, "c": OUTLINE, "w": LIGHT}
 HITS = []  # what can be clicked on the screen now: (y, x, rows, columns, key or tank number)
 STAGES = ("Egg", "Baby", "Teen", "Adult", "Titan", "Myth")
 PAIRS = {}
@@ -1003,6 +1003,11 @@ def run(win, kit, st):
             poller.paused = False
 
 
+def end_tor(kit):
+    """Tor goes with the last window of critter. In a session of its own, as this window is about to go."""
+    subprocess.Popen([os.path.join(kit, "scripts", "start.sh"), "--end-tor", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def main():
     kit = os.path.realpath(sys.argv[1]) if len(sys.argv) > 1 else os.path.realpath(os.path.join(HERE, "..", ".."))
     try:
@@ -1023,11 +1028,17 @@ def main():
     cols, rows = os.get_terminal_size()
     if rows < ROWS or cols < COLS:  # once: a window made smaller later stays so
         print(f"\x1b[8;{max(rows, ROWS)};{max(cols, COLS)}t", end="", flush=True)
+    def closed(*_):  # the window's red button
+        end_tor(kit)
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGHUP)
+    signal.signal(signal.SIGHUP, closed)
     os.environ.setdefault("ESCDELAY", "25")  # ms; curses waits a whole second after Esc
     try:
         try:
             action = curses.wrapper(run, kit, st)  # endwin runs on return
         finally:
+            end_tor(kit)
             restore_low_power(kit, st)
     except KeyboardInterrupt:
         return 130

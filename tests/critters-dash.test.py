@@ -11,8 +11,8 @@ from dash import critters, ui
 SMALL, LARGE = (24, 80), (40, 140)
 RIGHT, LEFT, UP, DOWN = ("\x1bO" + c for c in "CDAB")
 DAY0 = time.mktime((2026, 3, 2, 12, 0, 0, 0, 0, -1))
-LINE = [("Egg", "Nib", "", {}, "Set up the shed", ""), ("Nib", "Bookworm", "Keeper", {"Scout": 20, "Maker": 10, "Keeper": 70}, "Sort the notes", ""), ("Bookworm", "Mapmoth", "Scout", {"Scout": 100, "Maker": 0, "Keeper": 0}, "Find the old map", "Enduring"),
-        ("Mapmoth", "Omenwing", "Scout", {"Scout": 60, "Maker": 0, "Keeper": 40}, "", "Exacting"), ("Omenwing", "Panoptyr", "Scout", {"Scout": 50, "Maker": 25, "Keeper": 25}, "Chart the coast", "Stubborn")]
+LINE = [("Egg", "Nib", "", {}, "Set up the shed", ""), ("Nib", "Bookworm", "Keeper", {"Scout": 20, "Maker": 10, "Keeper": 70}, "Sort the notes", ""), ("Bookworm", "Mapmoth", "Scout", {"hard": 100, "stamina": 0}, "Find the old map", "Enduring"),
+        ("Mapmoth", "Omenwing", "Scout", {"hard": 60, "stamina": 45}, "", "Exacting"), ("Omenwing", "Panoptyr", "Scout", {"hard": 50, "stamina": 25}, "Chart the coast", "Stubborn")]
 
 
 def evolved(n): return [{"k": "evolve", "ts": DAY0 + i * 10 * 86400, "n": i, "from": a, "to": b, "pick": pick, "mix": mix, "job": job, "trait": trait} for i, (a, b, pick, mix, job, trait) in enumerate(LINE[:n], 1)]
@@ -51,8 +51,8 @@ def life_(size=LARGE):
     dates = ["02/03/2026" if not i else time.strftime("%d/%m/%Y", time.localtime(DAY0 + i * 864000)) for i in range(1, 6)]
     for i in range(5): seen += w.screen(); w.type(UP); w.until("\0", .4)
     seen += w.screen(); lost = [t for t in [*dates, *(CAST[b]["why"] for _, b, *_ in LINE), "First finished task: Set up the shed", "Biggest job: Sort the notes", "Ordeal: Find the old map", "Ordeal: one that was not finished yet", "Trait: Exacting",
-                                             "Work since the change before: Scout 20%, Maker 10%, Keeper 70%", "Work since the change before: Scout 100%"] if t not in seen]
-    check(lost == [], f"life: each evolution whole {lost}"); check("Egg, the" not in seen and "Maker 0%" not in seen, "life: no habit without work")
+                                             "Since the change before: hard work 100%, stamina used 0%", "Since the change before: hard work 60%, stamina used 45%"] if t not in seen]
+    check(lost == [], f"life: each evolution whole {lost}"); check("Egg, the" not in seen and "Keeper 70%" not in seen, "life: a change from before luck decided shows no numbers")
     w.type(DOWN * 5); w.until("\0", .6); w.type("\n"); label = lambda: re.findall(r"(Omenwing, Titan|Panoptyr, Myth)(?! *,)", "\n".join(l[-44 if size == LARGE else -26:] for l in w.screen().split("\n")))[-1:]
     got, end = [], time.time() + 4
     while time.time() < end:
@@ -104,7 +104,7 @@ def guide():
             if not ok: sees.append(name)
             w.type(DOWN); w.until("\0", .35)
         check(sees == [], f"guide: every form's words {sees}"); names = [n for n in critters.FORMS if n in seen]; check(names == ["Nib", "Bookworm", "Mapmoth"], f"guide: no name of a form not met, nor of one that waits to be watched {names}"); check(done(w), "guide: Q goes back")
-    w = open_("strange", lambda w: raise_(w, "alpha", 4, waiting=1)); check(w.shows("It is acting strangely. Open the project to see why.", "Mapmoth, Adult") and "Omenwing" not in w.screen(), "guide: Life so far does not give it away either"); done(w)
+    w = open_("strange", lambda w: raise_(w, "alpha", 4, waiting=1)); check(w.shows("It is ready to change. Open the project and press Evolve.", "Mapmoth, Adult") and "Omenwing" not in w.screen(), "guide: Life so far does not give it away either"); done(w)
 
 
 def habitat():
@@ -115,7 +115,7 @@ def habitat():
         for _ in range(3): seen.append(re.sub(r"[║\s]+", " ", "\n".join(l[-31:] if size == LARGE else l for l in w.screen().split("\n")))); w.type(DOWN); w.until("\0", .4)
         find_ = lambda text: next((s for s in seen if text in s), "")
         a, b, c = find_("Mapmoth, Adult, Pale"), find_("Panoptyr, Myth"), find_("Bookworm, Teen"); day = lambda n: time.strftime("%d/%m/%Y", time.localtime(DAY0 + n * 86400))
-        check(all(t in a for t in ("It lived in alpha.", "60 days old.", "Shaped by", "Traits: Recalling, Enduring.", "Recalling comes from Borer, its ancestor.", f"Retired on {day(60)}, and passed on Enduring.", *(f"{day(n)} {name}" for n, name in ((10, "Nib"), (20, "Bookworm"), (30, "Mapmoth"))))), f"habitat: a life story {a}")
+        check(all(t in a for t in ("It lived in alpha.", "60 days old.", "Traits: Recalling, Enduring.", "Recalling comes from Borer, its ancestor.", f"Retired on {day(60)}, and passed on Enduring.", *(f"{day(n)} {name}" for n, name in ((10, "Nib"), (20, "Bookworm"), (30, "Mapmoth"))))), f"habitat: a life story {a}")
         check("Its project was deleted: beta." in b and f"{day(50)} Panoptyr" in b and "passed on" not in b and "Its project was deleted: gone." in c and "Retired" not in c, f"habitat: it says when its project was deleted {b} {c}"); check(done(w), "habitat: Q goes back")
     w = open_("empty", None); w.type(RIGHT * 2); check(w.shows("Nobody lives here yet."), "habitat: empty"); done(w)
 

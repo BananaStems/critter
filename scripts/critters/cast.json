@@ -189,8 +189,8 @@
  ],
  "eyes": [[24,29,6,5]],
  "text": "Sees around corners. Has never once looked behind itself.",
- "why": "A youth spent mostly scouting.",
- "rumour": "Raised on questions."
+ "why": "Drawn by luck. Light work and short chats help.",
+ "rumour": "Raised on easy days."
 },
 "Borer": {
  "stage": 2,
@@ -254,8 +254,8 @@
  ],
  "eyes": [[20,30,3,4]],
  "text": "Goes through problems. Doors are a kind of problem.",
- "why": "A youth spent mostly making.",
- "rumour": "Raised on building."
+ "why": "Drawn by luck. Hard work helps.",
+ "rumour": "Raised on hard days."
 },
 "Bookworm": {
  "stage": 2,
@@ -320,8 +320,8 @@
  ],
  "eyes": [[19,30,2,2],[24,30,2,2]],
  "text": "Reads ahead, then acts surprised.",
- "why": "A youth spent mostly on documents.",
- "rumour": "Raised on notes."
+ "why": "Drawn by luck. Long chats help.",
+ "rumour": "Raised on long talks."
 },
 "Farseer": {
  "stage": 3,
@@ -388,8 +388,8 @@
  ],
  "eyes": [[18,28,3,2],[24,28,3,2]],
  "text": "The eye on its forehead opens only for bad news.",
- "why": "A Scout who faced a scouting Ordeal.",
- "rumour": "A looker who looked harder."
+ "why": "Drew light work twice.",
+ "rumour": "Easy days, and then more of them."
 },
 "Pathwright": {
  "stage": 3,
@@ -456,7 +456,7 @@
  ],
  "eyes": [[22,23,4,4]],
  "text": "Lights the way, then paves it.",
- "why": "Scouting and making, in either order.",
+ "why": "Drew light work and hard work, in either order.",
  "rumour": "Finds a way, or builds one."
 },
 "Mapmoth": {
@@ -522,7 +522,7 @@
  ],
  "eyes": [[19,27,3,3],[24,27,3,3]],
  "text": "The map on its wings redraws itself when it dreams.",
- "why": "Scouting and keeping, in either order.",
+ "why": "Drew light work and long chats, in either order.",
  "rumour": "Went far and wrote it down."
 },
 "Anvilhorn": {
@@ -588,7 +588,7 @@
  ],
  "eyes": [[25,34,4,4]],
  "text": "Everything it headbutts comes back sharper.",
- "why": "A Maker who faced a making Ordeal.",
+ "why": "Drew hard work twice.",
  "rumour": "A builder who built through the worst of it."
 },
 "Runesmith": {
@@ -656,7 +656,7 @@
  ],
  "eyes": [[17,23,2,1],[20,23,2,1]],
  "text": "Carves each lesson once, very loudly.",
- "why": "Making and keeping, in either order.",
+ "why": "Drew hard work and long chats, in either order.",
  "rumour": "Made things, and remembered how."
 },
 "Vaultback": {
@@ -724,7 +724,7 @@
  ],
  "eyes": [[29,28,4,4]],
  "text": "Nobody knows what is in the vault. It has forgotten too.",
- "why": "A Keeper who faced a keeping Ordeal.",
+ "why": "Drew long chats twice.",
  "rumour": "Never lost a single thing."
 },
 "Omenwing": {
@@ -793,7 +793,7 @@
  ],
  "eyes": [[17,22,5,4],[23,22,5,4]],
  "text": "Lands on the roof the night before something breaks.",
- "why": "Scouting was its strongest habit through three trials.",
+ "why": "Drew light work most of the time.",
  "rumour": "It saw this coming."
 },
 "Forgehulk": {
@@ -862,7 +862,7 @@
  ],
  "eyes": [[19,21,3,2],[23,21,3,2]],
  "text": "Runs hot. Naps in the ashes of finished work.",
- "why": "Making was its strongest habit through three trials.",
+ "why": "Drew hard work most of the time.",
  "rumour": "Something is burning, on purpose."
 },
 "Archivore": {
@@ -931,7 +931,7 @@
  ],
  "eyes": [[20,21,5,2,"c"]],
  "text": "The books follow it. It did not ask them to.",
- "why": "Keeping was its strongest habit through three trials.",
+ "why": "Drew long chats most of the time.",
  "rumour": "Its library has started to walk."
 },
 "Tricrown": {
@@ -999,7 +999,7 @@
  ],
  "eyes": [[9,24,3,2],[23,20,3,2],[33,25,3,2]],
  "text": "Three heads, three opinions, one lunch.",
- "why": "Scouting, making and keeping in equal measure.",
+ "why": "Drew light work, hard work and long chats, once each.",
  "rumour": "It could never pick just one."
 },
 "Panoptyr": {
@@ -1070,7 +1070,7 @@
  ],
  "eyes": [[18,19,9,7]],
  "text": "It has already read this sentence.",
- "why": "A lifetime led by scouting.",
+ "why": "A lifetime of drawing light work.",
  "rumour": "Nothing is hidden from it."
 },
 "Worldwright": {
@@ -1140,7 +1140,7 @@
  ],
  "eyes": [[18,18,5,2,"c"]],
  "text": "The sword is mostly for opening parcels. Mostly.",
- "why": "A lifetime led by making.",
+ "why": "A lifetime of drawing hard work.",
  "rumour": "Give it a mountain. It will ask which shape."
 },
 "Eonwyrm": {
@@ -1210,7 +1210,7 @@
  ],
  "eyes": [[29,16,4,4]],
  "text": "Guards an hourglass that only runs when you waste time.",
- "why": "A lifetime led by keeping.",
+ "why": "A lifetime of drawing long chats.",
  "rumour": "It remembers the first day."
 }
 }

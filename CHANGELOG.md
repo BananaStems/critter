@@ -2,6 +2,17 @@
 
 Newest first. The top version is the one people are offered when they open critter.
 
+## 1.1 - 27/12/2026
+- Critters are livelier. Each one has moving parts and a trick of its own, in a taller, dry tank, and the sidebar of a chat shows it in full detail.
+- When your critter is ready to change, an Evolve button appears beside its name. Press it and watch. The next change comes at least 6 hours later.
+- Luck draws what it grows into. Hard work and long chats shift the odds, and the kind of work no longer counts.
+- critter stops the Tor it started when you close its last window, and Tor no longer starts at login. If you used Tor mode in 1.0, run this once in Terminal: brew services stop tor
+- Performance mode really stops Homebrew services, such as a database. They come back when you next log in.
+- With Tor and the proxy both on, web pages and UDP wait for each other, as some proxies take only one at a time.
+- To leave a chat, click PROJECTS on the lower edge of STATUS in the sidebar.
+- Fixed: after a switch to Tor or the proxy, the AI can use the port of a test server that has just stopped.
+- Old chats open without the sandbox only with a version of OpenCode that critter was tested with.
+
 ## 1.0 - 26/12/2026
 - First release: an AI coding agent that runs on your own Mac. No account, and your files and chats stay here.
 - One project at a time. The sandbox hides your other projects and the rest of your home folder from the AI. Press S, then Enter, to open a project once without it.

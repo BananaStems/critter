@@ -22,6 +22,10 @@ printf 'CTX=65536\nOTHER=1\n' > "$KIT/local.env"; install kit < /dev/null; check
 check "and puts the icon on the Desktop" [ -x "$T/home/Desktop/critter.command" ]
 rm -rf "$KIT/models"; prog "$T/bin/du" 'echo "25165824 x"'; FREE=21 install kit < /dev/null; check "a download that stopped goes on: 24 of 31 GB here, 21 GB free" [ $? = 0 ]
 prog "$T/bin/du" 'echo "0 x"'; rm -rf "$KIT/models"; FREE=21 install kit < /dev/null; check "with nothing downloaded 21 GB is too little" [ $? = 1 ]; rm "$T/bin/du"; install kit < /dev/null
+# Tor runs and its settings change: it is started again, and not made to start at login.
+cp "$T/brew/bin/brew" "$T/brew.was"; rm -f "$T/brew/etc/tor/torrc"
+{ echo '#!/bin/bash'; echo "case \"\$1 \$2\" in 'services list') echo 'tor started'; exit ;; services*) echo \"\$*\" >> '$T/services'; exit ;; esac"; tail -n +2 "$T/brew.was"; } > "$T/brew/bin/brew"
+install kit < /dev/null; check "new settings for a running Tor do not make it start at login" [ "$(xargs < "$T/services")" = "services stop tor --keep services run tor" ]; cp "$T/brew.was" "$T/brew/bin/brew"
 # With an older tested OpenCode here and a newer one at Homebrew, an update is offered only to a version that critter was tried with.
 cp "$T/brew/bin/brew" "$T/brew.was"; row() { install kit < /dev/null; grep '^ *opencode ' "$T/out" | tr -s ' '; }
 for v in 2.6.7:"update available" 2.6.8:"newer than tested, left as is"; do

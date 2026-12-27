@@ -23,7 +23,7 @@ def check(ok, what):
 def critter(name, **more):
     """What the keeper writes for the sidebar (scripts/critters/keep.py)."""
     c = CAST[name]
-    return {"key": "abcdef123456", "project": "client-site", "name": name, "stage": c["stage"], "mark": "", "age_days": 12, "shaped": "Scout, then Keeper", "traits": ["Stubborn"], "ancestor": "", "gift": "",
+    return {"key": "abcdef123456", "project": "client-site", "name": name, "stage": c["stage"], "mark": "", "age_days": 12, "traits": ["Stubborn"], "ancestor": "", "gift": "",
             "ordeals": 2, "done": 3, "retired": None, "events": [], "habits": HABITS, "art": c["art"], "mini": c["mini"], "eyes": c["eyes"], "moves": [], **more}
 
 

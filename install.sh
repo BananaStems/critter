@@ -343,7 +343,7 @@ main() {
   # Open mode is the default and needs no Tor, so Tor is never started here. A running service picks up a changed torrc
   # by restart; otherwise start.sh starts Tor the first time someone chooses Tor mode.
   if [ "$("${BREW:-/nonexistent}" services list 2>/dev/null | awk '$1 == "tor" {print $2}')" = started ]; then
-    if [ "$TORRC_CHANGED" = 1 ]; then run "$BREW" services restart tor; else already "tor service running"; fi
+    if [ "$TORRC_CHANGED" = 1 ]; then run "$BREW" services stop tor --keep; run "$BREW" services run tor; else already "tor service running"; fi
   else say "  Tor stays off until you pick Tor mode in critter (it starts then)"; fi
 
   step 8 "Model (about 31 GB, resumable: run the installer again if it stops)"

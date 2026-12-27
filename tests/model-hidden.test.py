@@ -297,13 +297,14 @@ def proxy_starts():
         for tor, proxy, flags in routes:
             r = start(tor, proxy); via = read(asked)
             check(r.returncode == 0 and args() == [(flags + " projects/demo").strip()], f"agent.sh gets{flags or ' no switch'}: {args()}")
-            check(("brew services start tor" in via and "tor-check" in via) if tor == "y" else not via, f"Tor {tor}, proxy {proxy}: Tor is started and asked only for a Tor route: {via!r}")
+            check(("brew services run tor" in via and "services start" not in via and "tor-check" in via) if tor == "y" else not via, f"Tor {tor}, proxy {proxy}: Tor is started and asked only for a Tor route: {via!r}")
         for answer, want in ((b"y\n", "--proxy projects/demo"), (b"\n", "projects/demo")):
             os.remove(ran); del ENV["START_TOR"]; w = Window(START, "projects/demo"); q = until(lambda: b"Tor mode?" in w.out, 10); w.type(b"n\n")
             q = q and until(lambda: b"Use the proxy? [y/N]" in w.out, 10); w.type(answer); done = until(lambda: os.path.exists(ran), 40); w.close(); ENV["START_TOR"] = "n"
             check(q and done and args() == [want], f"with a login saved it asks, and {answer!r} gives {want}")
         open(T + "/tor-down", "w").close(); r = start("y", "y", PATH=f"{T}/nowait:{ENV['PATH']}"); os.remove(T + "/tor-down")
         check(r.returncode == 1 and "Tor did not connect" in r.stderr and not os.path.exists(ran), "when Tor does not connect, a chat through Tor and the proxy does not open")
+        check(read(asked).count("brew services run tor") == 2 and "brew services stop tor --keep" in read(asked) and "restart" not in read(asked), "its one restart does not make Tor start at login either")
 
         # What an earlier session leaves, as real processes with the command lines of the real ones.
         started = []
@@ -343,6 +344,46 @@ def proxy_starts():
         stop_model(); put("help", help_was); os.path.exists(login) and os.remove(login); os.path.lexists(NOTE) and os.remove(NOTE)
         script(BIN + "/brew", brew)
         for f, text in keep.items(): script(f"{KIT}/scripts/{f}", text)
+
+
+def tor_ends():
+    """Tor goes with the last window of critter, if critter started it. With the real agent.sh and a stand-in for Homebrew that keeps Tor's state."""
+    asked, up, ours = T + "/brew-asked", T + "/tor-up", CACHES + "/tor-started"; brew = open(BIN + "/brew").read()
+    script(BIN + "/brew", f"""#!/bin/bash
+echo "$*" >> '{asked}'
+case "$2" in list) [ -e '{up}' ] && echo 'tor started' || echo 'tor none' ;; run) touch '{up}'; sleep "${{SLOW:-0}}" ;; kill) echo "Service \`tor\` is set to automatically restart and can't be killed." ;; stop) [ "$4" = --keep ] && rm -f '{up}' ;; esac
+""")
+    def session(**env):
+        os.path.exists(T + "/open.demo") and os.remove(T + "/open.demo")
+        w = subprocess.Popen([START, "projects/demo"], env={**ENV, "START_TOR": "y", "TOR_BROWSER": "/usr/bin/true", **env}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return w if until(lambda: os.path.exists(T + "/open.demo"), 40) else check(False, "the session opens")
+    def begin(*argv, **env): return subprocess.Popen(argv, cwd=KIT, env={**ENV, "START_TOR": "y", "TOR_BROWSER": "/usr/bin/true", **env}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    def end(): subprocess.run([START, "--end-tor", "1"], env=ENV)
+    def leave(w): os.kill(int(open(T + "/open.demo").read()), signal.SIGTERM); w.wait(60)
+    def other(line): return subprocess.Popen(["/bin/bash", "-c", 'exec -a "$0" /bin/sleep 600', line])
+    try:
+        w = session(); check(os.path.exists(up) and os.path.exists(ours), "critter starts Tor, and notes that it did"); leave(w)
+        check(not os.path.exists(up) and not os.path.exists(ours), "Tor stops when the last window closes")
+        for line in (f"/x/Python {KIT}/scripts/dash/ui.py {KIT}", f"bash {KIT}/scripts/start.sh projects/p1", f"bash {KIT}/scripts/agent.sh projects/p1"):
+            w = session(); o = other(line); time.sleep(.3); leave(w); stays = os.path.exists(up) and os.path.exists(ours); o.kill(); o.wait()
+            check(stays, f"but not while another one is open: {line.split('/scripts/')[1]}")
+            subprocess.run([START, "--end-tor", "1"], env=ENV); check(not os.path.exists(up), "that one's end stops it")
+        open(up, "w").close(); w = session(); noted = os.path.exists(ours); leave(w); check(not noted and os.path.exists(up), "a Tor that ran already is left running")
+        os.remove(up); w = begin(START, "projects/demo", SLOW="3"); on = until(lambda: os.path.exists(up), 20); os.killpg(w.pid, signal.SIGHUP); w.wait(20); end()
+        check(on and not os.path.exists(up), "Tor also stops if the window was closed while Tor was starting")
+        for old in ("", "another start of this Mac\n"):
+            open(up, "w").close(); open(ours, "w").write(old); end()
+            check(os.path.exists(up) and not os.path.exists(ours), f"a note from before the Mac was started again stops nobody's Tor: {old!r}")
+        os.remove(up)
+        for argv in (("bash", "scripts/start.sh", "projects/demo"), ("bash", "scripts/agent.sh", "--tor", "projects/demo")):   # the second goes on with the Tor of the first
+            os.path.exists(T + "/open.demo") and os.remove(T + "/open.demo"); by_hand = "agent" in argv[1]
+            if by_hand: open(up, "w").close(); open(ours, "w").write(noted_as)
+            w = begin(*argv, SLOW="3"); on = until(lambda: os.path.exists(T + "/open.demo" if by_hand else up), 40); noted_as = open(ours).read(); end()
+            check(on and os.path.exists(up), f"one started by hand counts as open too: {' '.join(argv)}"); until(lambda: os.path.exists(T + "/open.demo"), 40); leave(w)
+            check(not os.path.exists(up), "and Tor stops at its end")
+        said = open(asked).read(); check("services start" not in said and "restart" not in said and said.count("services stop tor") == said.count("services stop tor --keep"), "and nothing changes whether Tor starts at login")
+    finally:
+        script(BIN + "/brew", brew); [os.remove(f) for f in (up, ours) if os.path.exists(f)]
 
 
 def proxy_chats():
@@ -483,7 +524,7 @@ try:
     except Exception as e: check(False, f"proxy_starts: {type(e).__name__} {e}")
     old_llama()
     put("help", "-cdisk, --cache-disk PATH   directory of the disk prompt cache\n--cache-disk-max-size N")
-    for part in (on_disk, tor_session, proxy_chats, two_sessions, broken_off, abnormal, linked, only_those):
+    for part in (tor_ends, on_disk, tor_session, proxy_chats, two_sessions, broken_off, abnormal, linked, only_those):
         try: part()
         except Exception as e: check(False, f"{part.__name__}: {type(e).__name__} {e}")
 finally:
