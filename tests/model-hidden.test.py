@@ -400,6 +400,24 @@ def proxy_chats():
         check(s.ok and noted and saved() == was and not os.path.lexists(NOTE), f"the copies of a {lst} chat are deleted at its end"); put("chats", "")
 
 
+def kept_on_purpose():
+    """KEEP_TOR_CHATS=1 in local.env: the owner wants the copies of Tor and proxy chats kept, as for any other chat."""
+    env = KIT + "/local.env"; had = open(env).read() if os.path.exists(env) else None
+    try:
+        for line, keeps in (("KEEP_TOR_CHATS=1", True), ("KEEP_TOR_CHATS=0", False), ("#KEEP_TOR_CHATS=1", False)):
+            open(env, "w").write((had or "") + line + "\n")
+            put("chats", ""); a = Session("p1"); a.leave(); was, before = model_ps("pid"), saved()
+            t = Session("demo", tor=True); same = model_ps("pid") == was; noted = os.path.lexists(NOTE); put("chats", "tor"); t.leave(); up = bool(model_ps("pid"))
+            stop_model(); put("chats", "")
+            if keeps:
+                check(was and t.ok and same and up and not noted, f"with {line} a Tor session neither restarts the model nor stops it")
+                check(saved() == sorted(before + ["tor"]), f"and its chat stays on disk: {saved()}")
+                serve(); s = Session("demo", CRITTER_LIST="proxy"); check(s.ok and not os.path.lexists(NOTE), "nor does a proxy chat that goes on without the proxy leave a note"); s.leave(); stop_model()
+                [os.remove(f) for f in glob.glob(CHATS + "/*/tor")]
+            else: check(noted and not up and saved() == before, f"with {line} the copies are deleted as before: {saved()}")
+    finally: os.remove(env) if had is None else open(env, "w").write(had)
+
+
 def linked():
     """~/Library/Caches/critter itself is a link: nothing could be deleted there, so nothing is saved there."""
     os.rename(CACHES, T + "/moved"); os.symlink(T + "/moved", CACHES)
@@ -524,7 +542,7 @@ try:
     except Exception as e: check(False, f"proxy_starts: {type(e).__name__} {e}")
     old_llama()
     put("help", "-cdisk, --cache-disk PATH   directory of the disk prompt cache\n--cache-disk-max-size N")
-    for part in (tor_ends, on_disk, tor_session, proxy_chats, two_sessions, broken_off, abnormal, linked, only_those):
+    for part in (tor_ends, on_disk, tor_session, proxy_chats, kept_on_purpose, two_sessions, broken_off, abnormal, linked, only_those):
         try: part()
         except Exception as e: check(False, f"{part.__name__}: {type(e).__name__} {e}")
 finally:

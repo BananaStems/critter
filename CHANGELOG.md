@@ -2,6 +2,12 @@
 
 Newest first. The top version is the one people are offered when they open critter.
 
+## 1.2 - 29/12/2026
+- Performance mode leaves more VPN, password, security and sync apps open, such as Tunnelblick, Windscribe, Cloudflare WARP and TunnelBear. Before, it could quit them.
+- You can keep the saved copies of Tor and proxy chats, so that those chats reopen without the wait: put the line KEEP_TOR_CHATS=1 in ~/critter/local.env. Without it they are deleted when the session closes, as before.
+- The warning about an untested llama.cpp looks at the one that runs, also when it did not come from Homebrew.
+- Fixed: a space before a pasted proxy login no longer gives an error.
+
 ## 1.1 - 27/12/2026
 - Critters are livelier. Each one has moving parts and a trick of its own, in a taller, dry tank, and the sidebar of a chat shows it in full detail.
 - When your critter is ready to change, an Evolve button appears beside its name. Press it and watch. The next change comes at least 6 hours later.

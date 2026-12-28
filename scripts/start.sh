@@ -40,7 +40,9 @@ agents_filter() {
     -e google.drivefs -e onedrive -e backblaze -e icloud -e timemachine \
     -e backup -e sync -e defender -e wdav -e malwarebytes -e sophos -e eset -e littlesnitch -e lulu -e forti -e zscaler \
     -e netskope -e tailscale -e wireguard -e okta -e duo -e jumpcloud -e munki -e arq -e bombich -e enpass -e nordpass \
-    -e keepass | grep .
+    -e keepass -e tunnelblick -e windscribe -e cloudflare -e tunnelbear -e outline -e cyberghost -e passepartout -e shadowsocks \
+    -e v2ray -e clash -e zerotier -e twingate -e proton.pass -e strongbox -e macpass -e roboform -e buttercup -e radiosilence \
+    -e nextcloud -e box.desktop -e superduper -e mega.mac | grep .
 }
 
 # Reads `pmset -g custom` on stdin, prints "<AC> <battery>" lowpowermode values (0 when absent).
@@ -88,8 +90,10 @@ write_note() {
   mkdir -p "${TOR_NOTE%/*}" && [ ! -L "$TOR_NOTE" ] && [ ! -d "$TOR_NOTE" ] && echo "$1" >"$TOR_NOTE.new" &&
     { [ ! -e "$TOR_NOTE" ] || touch -r "$TOR_NOTE" "$TOR_NOTE.new"; } && mv -f "$TOR_NOTE.new" "$TOR_NOTE"
 }
+# Whether they go at the session's end. KEEP_TOR_CHATS=1 in local.env keeps them, like those of any other chat.
+copies_go() { ! grep -qx 'KEEP_TOR_CHATS=1' "${LOCAL_ENV:-$ROOT/local.env}" 2>/dev/null && scripts/serve.sh --has-disk-cache; }
 note_tor_chats() {
-  scripts/serve.sh --has-disk-cache || return 0
+  copies_go || return 0
   [ "$(cat "$TOR_NOTE" 2>/dev/null)" = "$1" ] || write_note "$1" ||
     die "could not write $TOR_NOTE, and without it the chats of this Tor or proxy session could stay on disk. Is the disk full?"
 }
@@ -261,7 +265,7 @@ fi
 end_tor_chats
 # Also for a Tor or proxy chat that goes on after its switch was turned off, as in agent.sh.
 case "${CRITTER_LIST:-}" in ""|open) KEPT="" ;; *) KEPT=1; [ "${CRITTER_SANDBOX:-}" != off ] || KEPT="" ;; esac
-if [ -n "$FLAGS$KEPT" ] && scripts/serve.sh --has-disk-cache; then
+if [ -n "$FLAGS$KEPT" ] && copies_go; then
   # The stop saves the chats of before to disk, older than the note, so they stay. With a session open they may be deleted too.
   [ -n "$(sessions)" ] || [ -z "$(pids model)" ] || { say "restarting the model, to keep Tor and proxy chats apart from your others"; stop_model; }
   note_tor_chats $$   # agent.sh keeps this process number

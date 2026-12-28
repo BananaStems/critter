@@ -264,7 +264,7 @@ selftest() {
 
 # sandbox_check: the isolation tests on the versions just installed; a failure stops the install.
 sandbox_check() {
-  if dry; then say "  the sandbox tests run in a real install (about a second)"; return 0; fi
+  if dry; then say "  the sandbox tests run in a real install (about a minute)"; return 0; fi
   if [ ! -f "$INSTALL_DIR/tests/sandbox.test.sh" ]; then say "  sandbox tests not found in the kit, skipped"; return 0; fi
   bash "$INSTALL_DIR/tests/sandbox.test.sh" || die "The sandbox tests failed, so the agent's isolation is not proven on this Mac. Do not use critter yet. Run the same one-line install again, or report this."
 }

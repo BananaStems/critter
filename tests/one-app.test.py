@@ -41,6 +41,18 @@ def tor():
     check(w.open() and w.read("sessions")[-1].startswith("--tor "), "the switch stays on, and it is explained once"); w.leave(); w.home(); w.type("q"); w.until(None)
 
 
+def keep_list():
+    """Performance mode must not quit the kinds of app it promises to keep. The ids are the real ones."""
+    kept = """net.tunnelblick.tunnelblick com.windscribe.gui.macos com.cloudflare.1dot1dot1dot1.macos com.cloudflare.warp.updater com.tunnelbear.mac.TunnelBear ch.protonvpn.mac net.mullvad.vpn
+        com.electron.outline-manager com.cyberghostsrl.cyberghostmac com.algoritmico.mac.Passepartout com.qiuyuzhou.ShadowsocksX-NG2 net.yanue.V2rayU io.github.clash-verge-rev.clash-verge-rev com.zerotier.ZeroTier-One
+        com.twingate.macos com.1password.1password me.proton.pass.electron com.markmcguill.strongbox.mac com.hicknhacksoftware.MacPass com.SiberSystems.RoboForm pw.buttercup.desktop com.radiosilenceapp.client
+        com.nextcloud.desktopclient com.box.desktop com.shirtpocket.SuperDuper4 mega.mac com.apple.Safari""".split()
+    quits = ["com.example.app", "com.spotify.client", "com.google.Chrome", "ch.protonmail.desktop"]
+    start = open(ROOT + "/scripts/start.sh").read(); f = start[start.index("agents_filter() {"):]; f = f[:f.index("\n}\n") + 3]
+    got = subprocess.run(["bash", "-c", f + "agents_filter"], input="\n".join(kept + quits) + "\n", capture_output=True, text=True).stdout.split()
+    check(got == quits, f"VPN, password, security and sync apps stay open, others are quit: {got}")
+
+
 def performance():
     services = lambda w: script(w.d + "/bin/brew", f"#!/bin/bash\necho \"$*\" >> '{w.d}/brew'\necho 'Name Status'; echo 'tor started'; echo 'exampledb started'; echo 'other none'\n")
     w = Critter("performance", lpm=(0, 1), before=services); w.home(); w.type("p"); time.sleep(.3); w.type("\n")
@@ -330,7 +342,8 @@ def proxy_login():
         except ValueError as e: return str(e)
     want = ("proxy.example.com", 12321, "ab_c-1", "p:w@d%\\x")
     for t in ("proxy.example.com:12321:ab_c-1:p:w@d%\\x", "ab_c-1:p:w@d%\\x@proxy.example.com:12321", "socks5://ab_c-1:p:w@d%\\x@proxy.example.com:12321",
-              "socks5h://ab_c-1:p:w@d%\\x@proxy.example.com:12321", "socks5://proxy.example.com:12321:ab_c-1:p:w@d%\\x", "proxy.example.com:12321:ab_c-1:p:w@d%\\x\r\n"):
+              "socks5h://ab_c-1:p:w@d%\\x@proxy.example.com:12321", "socks5://proxy.example.com:12321:ab_c-1:p:w@d%\\x", "proxy.example.com:12321:ab_c-1:p:w@d%\\x\r\n",
+              " \tproxy.example.com:12321:ab_c-1:p:w@d%\\x", " ab_c-1:p:w@d%\\x@proxy.example.com:12321", " socks5://ab_c-1:p:w@d%\\x@proxy.example.com:12321"):
         check(parsed(t) == want, f"accepted: {t!r}")
     check(parsed("8.8.8.8:1:u: p ") == ("8.8.8.8", 1, "u", " p ") and parsed("u: p @8.8.8.8:65535") == ("8.8.8.8", 65535, "u", " p "), "a password keeps a space at either end")
     for t in ("socks5://john.doe:123:x@8.8.4.4:80", "socks5h://john.doe:123:x@8.8.4.4:80", "john.doe:123:x@8.8.4.4:80"):
@@ -338,7 +351,7 @@ def proxy_login():
     check(parsed("8.8.8.8:1080:u:p@8.8.4.4:80") == ("8.8.8.8", 1080, "u", "p@8.8.4.4:80") and parsed("a.example.com:1:u:p@b.example.com:2") == ("a.example.com", 1, "u", "p@b.example.com:2")
           and parsed("socks5://a.example.com:1:u:p@b.example.com:2") == ("b.example.com", 2, "a.example.com", "1:u:p"), "without socks5:// the first form keeps its place, with it the @ form does")
     bad = [f"{h}:1080:Zuser:Zpass" for h in ("127.0.0.1", "10.0.0.1", "192.168.1.5", "169.254.1.1", "localhost", "LocalHost.", "a.localhost", "mymac.local", "router", "127.1", "2130706433",
-                                                   "0x7f000001", "0.0.0.0", "100.64.0.1", "224.0.0.1", "999.1.1.1", "[::1]", "a b.com", " 8.8.8.8", "a..com", "x" * 64 + ".com")]
+                                                   "0x7f000001", "0.0.0.0", "100.64.0.1", "224.0.0.1", "999.1.1.1", "[::1]", "a b.com", "8.8.8.8 ", "a..com", "x" * 64 + ".com")]
     bad += ["", "Zjunk", "Zhost.com:Zport:Zuser:Zpass", "Zhost.com:0:Zuser:Zpass", "Zhost.com:65536:Zuser:Zpass", "Zhost.com:\u00b2:Zuser:Zpass", "Zuser:Zpass@Zhost.com", "Zuser@Zhost.com:80",
             "Zhost.com:80:Zuser:", "Zhost.com:80::Zpass", "Zhost.com:80:Zuser:Zp\u00e9ss", "Zhost.com:80:Zuser:Zpass\t", "Zhost.com:80:Z" + "u" * 255 + ":Zpass", "Zhost.com:80:Zuser:Z" + "p" * 255, ":80:Zuser:Zpass"]
     got = [(t, parsed(t)) for t in bad]
@@ -605,10 +618,11 @@ def versions():
     """The amber line: only for a version that nobody tried with critter. Each program prints its version in its own way."""
     sys.path.insert(0, ROOT + "/scripts"); from dash import status
     d = T + "/versions"; os.makedirs(d); real = status._out
-    for oc, ll, want in (("opencode v2.5.1", "llama.cpp 1.2.0", None), ("opencode v2.6.7", "llama.cpp 1.2.0", None), ("opencode v2.5.1", "llama.cpp 13710", None), ("opencode v2.5.1", "llama.cpp 1.2.0-dev", None),
-                         ("opencode v2.6.8", "llama.cpp 1.2.0", "OpenCode 2.6.8"), ("opencode v2.5.1", "llama.cpp 1.3.0", "llama.cpp 1.3.0"), ("opencode v2.5.1", "llama.cpp 13999", "llama.cpp 13999"), ("", "", None)):
-        status._out = lambda cmd, *a, **k: (0, oc if cmd[0] == "opencode" else ll)
-        got = status.version_warning(); check(got is None if want is None else bool(got) and got.startswith(want) and len(got) <= 77, f"{oc}, {ll}: {got}")
+    say = lambda v, build: f"version: {v} (build {build}, commit 26d4e0308)\nbuilt with AppleClang 21.0.0 for Darwin arm64\n"
+    for oc, ll, want in (("opencode v2.5.1", say("1.2.0", 13368), None), ("opencode v2.6.7", say("1.2.0", 13368), None), ("opencode v2.5.1", say("1.2.0-dev", 13710), None), ("opencode v2.5.1", "version: 13710 (26d4e0308)\n", None),
+                         ("opencode v2.6.8", say("1.2.0", 13368), "OpenCode 2.6.8"), ("opencode v2.5.1", say("1.3.0", 13368), "llama.cpp 1.3.0"), ("opencode v2.5.1", say("1.2.0-dev", 13714), "llama.cpp 13714"), ("", "", None)):
+        status._out = lambda cmd, *a, **k: (0, oc if cmd[0] == "opencode" else ll if cmd == ["llama-server", "--version"] and k.get("merge") else "")  # llama-server prints it as an error
+        got = status.version_warning(); check(got is None if want is None else bool(got) and got.startswith(want) and len(got) <= 77, f"{oc}, {ll[:32]}: {got}")
     status._out = real
     first = subprocess.run(["bash", "-c", f"{next(l for l in open(ROOT + '/install.sh') if l.startswith('tested_ver()'))}\nTESTED_TXT=$(cat '{ROOT}/scripts/tested-versions'); tested_ver opencode; tested_ver llama.cpp"], capture_output=True, text=True).stdout.split()
     check(first == ["2.5.1", "1.2.0"], f"the installer takes the first version of each: {first}")
@@ -637,7 +651,7 @@ def fingerprints():
 
 
 # curses sends only the letters that changed, so these tests look for text on a cleared line or for what happened on disk.
-jobs = [threading.Thread(target=guard, args=(f,)) for f in (switching, widening, loading, tor, tor_switch, tor_list, two_projects, tor_down, old_tor, requests, performance, closed_window, tor_ends, making, other_model, folders, updating, changelog, by_hand, proxy, no_sandbox, no_sandbox_left, fingerprints, by_launch, advice, put_back, versions, proxy_login, proxy_screen, proxy_box, proxy_pages, proxy_switch, pasting) if not sys.argv[1:] or f.__name__ in sys.argv[1:]]
+jobs = [threading.Thread(target=guard, args=(f,)) for f in (switching, widening, loading, tor, tor_switch, tor_list, two_projects, tor_down, old_tor, requests, keep_list, performance, closed_window, tor_ends, making, other_model, folders, updating, changelog, by_hand, proxy, no_sandbox, no_sandbox_left, fingerprints, by_launch, advice, put_back, versions, proxy_login, proxy_screen, proxy_box, proxy_pages, proxy_switch, pasting) if not sys.argv[1:] or f.__name__ in sys.argv[1:]]
 try:
     for j in jobs: j.start()
     for j in jobs: j.join(60)

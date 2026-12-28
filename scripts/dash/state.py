@@ -159,7 +159,7 @@ def _numeric(parts):
 
 def parse_proxy_login(text):
     """(address, port, user name, password) from what was pasted. The errors never repeat any of it."""
-    scheme, line = re.fullmatch(r"(socks5h?://)?(.*)", text.rstrip("\r\n"), re.S).groups()  # only the end of line: a password may begin or end with a space
+    scheme, line = re.fullmatch(r"(socks5h?://)?(.*)", text.lstrip(" \t").rstrip("\r\n"), re.S).groups()  # at the end only the line break: a password may end with a space
     first = line.split(":", 3) if re.fullmatch(r"[^:@]+:[0-9]+:[^:]+:.+", line) else None
     login, at, place = line.rpartition("@")
     (user, a, password), (host, b, port) = login.partition(":"), place.rpartition(":")

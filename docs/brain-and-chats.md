@@ -23,6 +23,7 @@ A chat is summed up when it reaches 200,000 tokens, the small pieces of text tha
 - The model then uses up to 1 GB more memory, so that the longest chats can be saved too.
 - A copy can stay after you delete its project, until newer chats push it out.
 - Copies made during a session with Tor or the proxy on, or by a chat that began in one, are deleted when the session closes. For that, critter restarts the model before the session and stops it afterwards, so switching Tor or the proxy takes longer. With another project open, this waits until you leave the last one. If the Mac shuts down first, they are deleted before the model starts again. The chats themselves stay in the project.
+- To keep those copies too, so that such a chat reopens without the wait, put the line `KEEP_TOR_CHATS=1` in `~/critter/local.env`. critter then leaves the model running around these sessions. The copies are outside the project and stay when you delete it, until newer chats push them out. To go back, remove the line, press **M** in critter and delete the folder `~/Library/Caches/critter/chats`.
 
 ## Methhead mode
 

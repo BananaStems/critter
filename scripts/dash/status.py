@@ -133,10 +133,11 @@ def version_warning():
             tested = {l.split()[0]: l.split()[1:] for l in f if l.split()}
     except (OSError, ValueError):
         return None
-    # opencode prints "opencode v2.5.1"; llama.cpp comes from Homebrew ("llama.cpp 1.1.1", or only the build number as in "llama.cpp 13710").
+    # opencode prints "opencode v2.5.1"; llama-server "version: 1.2.0 (build 13368, ...)", or only the build number as in "version: 13710 (...)".
     ver = lambda t: (re.search(r"\d+(?:\.\d+)+|\d{4,}", t) or [""])[0]
     _, oc = _out(["opencode", "--version"], T_VER)
-    _, ll = _out(["brew", "list", "--versions", "llama.cpp"], T_VER)
+    _, ll = _out(["llama-server", "--version"], T_VER, merge=True)  # the one that runs, from Homebrew or not
+    ll = re.sub(r"version: \S+-dev \(build (\d+)", r"version: \1", ll)  # between two releases only the build number tells them apart
     got = {"opencode": ver(oc), "llama.cpp": ver(ll)}
     for tool, name in (("opencode", "OpenCode"), ("llama.cpp", "llama.cpp")):
         if got[tool] and tested.get(tool) and got[tool] not in tested[tool]:
