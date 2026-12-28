@@ -2,6 +2,12 @@
 
 Newest first. The top version is the one people are offered when they open critter.
 
+## 1.3 - 29/12/2026
+- critter now installs on Macs with 16 GB of memory or more. Before, it needed 32 GB.
+- The installer looks at your Mac's memory and downloads the AI model that fits: 6 GB for a Mac with 16 or 18 GB, 25 GB for one with 24 GB, and the same 31 GB model as before from 32 GB.
+- The two smaller models make more mistakes and sum up long chats sooner. They are untested: we have not run them in critter yet.
+- With 32 GB or more nothing changes, and there is no new model to download.
+
 ## 1.2 - 29/12/2026
 - Performance mode leaves more VPN, password, security and sync apps open, such as Tunnelblick, Windscribe, Cloudflare WARP and TunnelBear. Before, it could quit them.
 - You can keep the saved copies of Tor and proxy chats, so that those chats reopen without the wait: put the line KEEP_TOR_CHATS=1 in ~/critter/local.env. Without it they are deleted when the session closes, as before.

@@ -508,6 +508,18 @@ said() { AGENT_DRYRUN=1 "$ROOT/scripts/agent.sh" "$@" "$PR" 2>&1; }
 if [ "$(TOR_CHECK=/usr/bin/false said --proxy | head -1)" = NET=proxy ] && ! TOR_CHECK=/usr/bin/false said --tor --proxy >/dev/null; then echo "PASS proxy_checks"
 else echo "FAIL proxy_checks"; fails=$((fails + 1)); fi
 
+# The model's own name goes beside the context, in one JSON object. agent.sh asks serve.sh, so a copy of the kit gets one that answers.
+NK=$(tmpd) || exit 1; cp -R "$ROOT/scripts" "$ROOT/opencode.jsonc" "$NK/"; mkdir -p "$NK/projects/n"; o=""
+for v in 'echo "Ornith 1.5 9B Heretic"' 'exit 1'; do for c in CTX=98304 ""; do
+  printf '#!/bin/bash\n%s\n' "$v" > "$NK/scripts/serve.sh"; echo "$c" > "$NK/local.env"
+  o="$o$(LOCAL_ENV=$NK/local.env AGENT_DRYRUN=1 "$NK/scripts/agent.sh" projects/n 2>/dev/null | sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' | python3 -I -c 'import json,sys
+print(json.dumps(json.load(sys.stdin).get("providers"), separators=(",", ":")))')
+"
+done; done; rm -rf "$NK"
+M='{"llamacpp":{"models":{"qwen4-heretic":'
+if [ "$o" = "$(printf '%s\n' "$M"'{"name":"Ornith 1.5 9B Heretic","limit":{"context":98304}}}}}' "$M"'{"name":"Ornith 1.5 9B Heretic"}}}}' "$M"'{"limit":{"context":98304}}}}}' null)
+" ]; then echo "PASS model_name_and_context"; else echo "FAIL model_name_and_context: $o"; fails=$((fails + 1)); fi
+
 # opencode.jsonc summarises a chat at 200,000 tokens; with a smaller CTX agent.sh passes a buffer of 26,000 on, beside all else.
 CE=$(tmpd) || exit 1
 comp() { # CTX agent.sh-args...: what arrives of compaction and of the context size, without and with the file

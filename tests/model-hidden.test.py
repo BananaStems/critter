@@ -73,12 +73,15 @@ class Window:
         return os.waitpid(self.pid, 0)[1]
 
 
-def put_model():
-    """Stand-ins for the two model files, at the path serve.sh names."""
-    f = KIT + re.search(r'^MODEL="\$ROOT(.*)"', open(KIT + "/scripts/serve.sh").read(), re.M)[1]
-    os.makedirs(os.path.dirname(f), exist_ok=True)
-    for n in ("00001-of", "00002-of"):
-        open(f.replace("00001-of", n), "w").write("x")
+SWIFT = "Swift-Qwen4-35B-A3B-Uncensored-Heretic-"
+MODELS = {"big": [f"qwen4-swift-heretic/{SWIFT}UD-IQ4_XS-0000{n}-of-00002.gguf" for n in (1, 2)], "small": [f"qwen4-swift-small/{SWIFT}GSQ-RCO-IQ2_S-0000{n}-of-00002.gguf" for n in (1, 2)],
+          "nine": ["ornith-9b/Ornith-1.5-9B-Heretic-Q4_K_M.gguf"]}
+
+
+def put_model(which="big"):
+    """Stand-ins for the files of a model."""
+    for f in MODELS[which]:
+        f = f"{KIT}/models/{f}"; os.makedirs(os.path.dirname(f), exist_ok=True); open(f, "w").write("x")
 
 
 def put(name, text):
@@ -173,6 +176,29 @@ def on_disk():
     script(BIN + "/df", full % (31 << 20)); serve(); args = model_args(); stop_model(); os.remove(BIN + "/df")
     check("--cache-disk" in args, "with more it is on")
     serve(CTX="196608"); args = model_args(); stop_model(); check("--cache-disk" in args and "--cache-ram 4096 " in args, "a Mac with a smaller context has shorter chats, and needs no extra memory")
+
+
+def sizes():
+    """The largest model that is there and that this Mac's memory allows, each with its own flags."""
+    shutil.move(KIT + "/models", T + "/kept")
+    def ask(gb, flag="--check"): put("memory", str(gb)); return subprocess.run([KIT + "/scripts/serve.sh", flag], env=ENV, capture_output=True, text=True)
+    def runs(gb): put("memory", str(gb)); up = serve(); a = model_args() + " "; stop_model(); return a if up else ""
+    has = lambda a, *flags: all(f" {f} " in a for f in flags)
+    table = ("--lazy-mode on", "-ot per_layer_token_embd=CPU")
+    check(ask(16).returncode == 1 and "not on this Mac" in ask(16).stderr, "no model at all")
+    put_model("nine"); open(KIT + "/models/ornith-9b/mmproj-ornith-1.5-9b-f16.gguf", "w").write("x"); a = runs(16)
+    check(has(a, f"-m {KIT}/models/{MODELS['nine'][0]}", "-c 98304", "--cache-ram 2048", "--ctx-checkpoints 8", "--temp 0.6", f"--mmproj {KIT}/models/ornith-9b/mmproj-ornith-1.5-9b-f16.gguf"), f"16 GB: the 9B with its own flags {a[-900:]}")
+    check(a and not any(f in a for f in table) and a.count("--temp ") == 1, "and none of those for the n-gram table it does not have")
+    check(ask(16, "--name").stdout == "Ornith 1.5 9B Heretic\n", "it tells its name")
+    put_model("small"); a = runs(24)
+    check(has(a, f"-m {KIT}/models/{MODELS['small'][0]}", "-c 98304", "--cache-ram 2048", "--ctx-checkpoints 8", "--temp 1.0", *table), f"24 GB: the small Swift {a[-900:]}")
+    check(ask(24, "--name").stdout == "", "which has the name that opencode.jsonc gives"); check(MODELS["nine"][0] in runs(23), "a model that needs more memory than this Mac has is passed over")
+    put_model("big"); a = runs(32)
+    check(has(a, f"-m {KIT}/models/{MODELS['big'][0]}", "-c 262144", "--cache-ram 5120", "--temp 1.0", *table) and "--ctx-checkpoints" not in a, f"32 GB: all as before {a[-900:]}")
+    check(ask(36, "--name").stdout == "" and MODELS["small"][0] in runs(31), "and 31 GB still gets the small one")
+    os.remove(f"{KIT}/models/{MODELS['big'][1]}"); check(MODELS["small"][0] in runs(36), "half a model is none: a bigger Mac goes on with what is whole")
+    os.remove(f"{KIT}/models/{MODELS['small'][1]}"); os.remove(f"{KIT}/models/{MODELS['nine'][0]}"); check(ask(36).returncode == 1, "and with only halves it says that the model is missing")
+    shutil.rmtree(KIT + "/models"); shutil.move(T + "/kept", KIT + "/models"); put("memory", "36")
 
 
 def tor_session():
@@ -461,7 +487,7 @@ try:
     s = open(KIT + "/scripts/dash/status.py").read(); assert s.count(real) == 1
     script(KIT + "/scripts/dash/status.py", s.replace(real, f'PROXY_SETTINGS = "{T}/proxy.plist"'))  # this Mac's own proxy must not come up
     script(BIN + "/networksetup", "#!/bin/bash\nexit 1\n")
-    put_model()
+    put_model(); put("memory", "36"); script(BIN + "/sysctl", f"#!/bin/bash\n[ \"$*\" = '-n hw.memsize' ] || exec /usr/sbin/sysctl \"$@\"\necho $(($(cat '{T}/memory') << 30))\n")
     script(KIT + "/scripts/agent.sh", f"#!/bin/bash\ntouch '{T}/session'\nexec sleep 600\n")  # stands in for the open session
     script(BIN + "/osascript", f"#!/bin/bash\necho \"$@\" >> '{T}/osascript'\n")
     script(T + "/server.py", STOP + "class H(h.BaseHTTPRequestHandler):\n"
@@ -542,7 +568,7 @@ try:
     except Exception as e: check(False, f"proxy_starts: {type(e).__name__} {e}")
     old_llama()
     put("help", "-cdisk, --cache-disk PATH   directory of the disk prompt cache\n--cache-disk-max-size N")
-    for part in (tor_ends, on_disk, tor_session, proxy_chats, kept_on_purpose, two_sessions, broken_off, abnormal, linked, only_those):
+    for part in (tor_ends, on_disk, sizes, tor_session, proxy_chats, kept_on_purpose, two_sessions, broken_off, abnormal, linked, only_those):
         try: part()
         except Exception as e: check(False, f"{part.__name__}: {type(e).__name__} {e}")
 finally:

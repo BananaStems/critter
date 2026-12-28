@@ -8,9 +8,18 @@ set -euo pipefail
 REPO=BananaStems/critter
 RAW=https://raw.githubusercontent.com/BananaStems/critter/stable
 
-MODEL_REPO=OS-Software/Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF
-MODEL_BASE=Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-IQ4_XS
-MMPROJ=mmproj-Qwen4-35B-A3B-BF16.gguf   # lets the model read images
+# pick_model <GB of memory>: the model for this Mac; 1 when none fits. Always an uncensored one. scripts/serve.sh has the same folders, files and limits.
+# MODEL_GET: what hf downloads. MMPROJ: lets the model read images. CTXS: the contexts the self-test tries.
+pick_model() {
+  local swift=Swift-Qwen4-35B-A3B-Uncensored-Heretic
+  MODEL_REPO=OS-Software/$swift-GGUF MODEL_REV="" MMPROJ=mmproj-Qwen4-35B-A3B-BF16.gguf CTXS="98304 65536"
+  if [ "$1" -ge 32 ]; then MODEL_DIR=qwen4-swift-heretic MODEL_GET="$swift-UD-IQ4_XS-*" MODEL_GB=31 NEED_GB=40 CTXS="262144 196608 131072 65536"
+  elif [ "$1" -ge 24 ]; then MODEL_DIR=qwen4-swift-small MODEL_GET="$swift-GSQ-RCO-IQ2_S-*" MODEL_GB=25 NEED_GB=35
+  elif [ "$1" -ge 16 ]; then   # one person's upload, so pinned to the version that was looked at
+    MODEL_REPO=DanMurdoch/ornith-1.5-9b-heretic-GGUF MODEL_REV=9765132b126c905d51a040ede2fe14db8f9efb47 MMPROJ=mmproj-ornith-1.5-9b-f16.gguf
+    MODEL_DIR=ornith-9b MODEL_GET=Ornith-1.5-9B-Heretic-Q4_K_M.gguf MODEL_GB=6 NEED_GB=15
+  else return 1; fi
+}
 
 dry() { [ "${INSTALL_DRYRUN:-0}" = 1 ]; }
 say() { printf '%s\n' "$*"; }
@@ -57,11 +66,11 @@ check_hw() {
   mem=${INSTALL_MEM_GB:-$(( $(sysctl -n hw.memsize) / 1073741824 ))}
   [ "$arch" = arm64 ] || { say "critter needs an Apple Silicon Mac (M1 or later). This Mac reports $arch." >&2; return 1; }
   [ "${os%%.*}" -ge 13 ] 2>/dev/null || { say "critter needs macOS 13 or later. This Mac has $os." >&2; return 1; }
-  [ "$mem" -ge 32 ] || { say "critter needs 32 GB of memory or more. This Mac has $mem GB." >&2; return 1; }
+  pick_model "$mem" || { say "critter needs 16 GB of memory or more. This Mac has $mem GB." >&2; return 1; }
   if model_present || [ -n "$(model_source)" ]; then disk="model already on this Mac, no download room needed"   # a finished or clonable copy needs no more room
   else
     free=$(free_gb); have=$({ du -sk "$(model_dir)" 2>/dev/null || true; } | awk '{ n = int($1 / 1048576) } END { print n + 0 }')   # a download that stopped goes on from there
-    [ $((free + have)) -ge 40 ] || { say "critter needs 40 GB of free disk space. This Mac has $free GB free." >&2; return 1; }
+    [ $((free + have)) -ge "$NEED_GB" ] || { say "critter needs $NEED_GB GB of free disk space. This Mac has $free GB free." >&2; return 1; }
     disk="$free GB free"
   fi
   say "  ok: Apple Silicon, macOS $os, $mem GB memory, $disk"
@@ -78,11 +87,13 @@ check_dir() {
   say "\"$INSTALL_DIR\" is not a critter kit. Move it, or set INSTALL_DIR to another folder." >&2; return 1
 }
 
-model_dir() { printf '%s/models/qwen4-swift-heretic' "$INSTALL_DIR"; }  # the same path as MODEL in scripts/serve.sh
-shards_in() { [ -s "$1/$MODEL_BASE-00001-of-00002.gguf" ] && [ -s "$1/$MODEL_BASE-00002-of-00002.gguf" ]; }
-model_present() { shards_in "$(model_dir)"; }
-# model_source: prints INSTALL_MODEL_FROM, if both shards are there: a folder with the model already on this Mac, so a trial install downloads nothing.
-model_source() { if [ -n "${INSTALL_MODEL_FROM:-}" ] && shards_in "$INSTALL_MODEL_FROM"; then printf '%s' "$INSTALL_MODEL_FROM"; fi; }
+model_dir() { printf '%s/models/%s' "$INSTALL_DIR" "$MODEL_DIR"; }
+model_in() {   # is the whole model in folder $1: its one file, or both parts
+  case $MODEL_GET in *-\*) [ -s "$1/${MODEL_GET%\*}00001-of-00002.gguf" ] && [ -s "$1/${MODEL_GET%\*}00002-of-00002.gguf" ];; *) [ -s "$1/$MODEL_GET" ];; esac
+}
+model_present() { model_in "$(model_dir)"; }
+# model_source: prints INSTALL_MODEL_FROM, if the whole model is there: a folder with the model already on this Mac, so a trial install downloads nothing.
+model_source() { if [ -n "${INSTALL_MODEL_FROM:-}" ] && model_in "$INSTALL_MODEL_FROM"; then printf '%s' "$INSTALL_MODEL_FROM"; fi; }
 
 # --- Homebrew helpers (all tolerate a missing brew, for dry runs on a fresh Mac) ---
 formula_ver() { [ -x "${BREW:-}" ] || return 0; "$BREW" list --versions "$1" 2>/dev/null | awk '{print $NF; exit}' || true; }
@@ -221,7 +232,9 @@ redteam_install() {
   [ -z "$miss" ] || say "  not found upstream, skipped:$miss"
 }
 
-# selftest: serve.sh at the largest context that loads (262144 196608 131072 65536), one short prompt, tok/s.
+save_ctx() { { grep -v '^CTX=' "$INSTALL_DIR/local.env" 2>/dev/null || true; echo "CTX=$1"; } > "$INSTALL_DIR/local.env.new" && mv "$INSTALL_DIR/local.env.new" "$INSTALL_DIR/local.env"; }
+
+# selftest: serve.sh at the largest context that loads (CTXS), one short prompt, tok/s.
 # local.env gets CTX only below 262144. Stops only the server it started, tracked by pid; a server already on the port is left alone.
 selftest() {
   local port=${INSTALL_PORT:-8080} serve=${INSTALL_SERVE:-$INSTALL_DIR/scripts/serve.sh} env=$INSTALL_DIR/local.env
@@ -231,7 +244,7 @@ selftest() {
   [ "$port" = 8080 ] || extra=(--port "$port")
   ST_LOG=$(mktemp "${TMPDIR:-/tmp}/critter-selftest.XXXXXX")
   set_traps
-  for c in 262144 196608 131072 65536; do
+  for c in $CTXS; do
     say "  trying context $c"
     CTX=$c "$serve" ${extra[@]+"${extra[@]}"} >"$ST_LOG" 2>&1 & ST_PID=$!
     end=$((SECONDS + ${INSTALL_HEALTH_SECS:-900}))
@@ -254,8 +267,8 @@ selftest() {
   tps=$(printf '%s' "$res" | sed -n 's/.*"predicted_per_second":\([0-9.]*\).*/\1/p')
   say "  ok: the model answered at context $c${tps:+, $(awk -v t="$tps" 'BEGIN {printf "%.1f", t}') tok/s}"
   if [ "$c" -lt 262144 ]; then
-    { grep -v '^CTX=' "$env" 2>/dev/null || true; echo "CTX=$c"; } > "$env.new" && mv "$env.new" "$env"
-    say "  saved CTX=$c in \"$env\" (262144 did not fit in this Mac's memory)"
+    save_ctx "$c"
+    [ "$c" = "${CTXS%% *}" ] || say "  saved CTX=$c in \"$env\" (${CTXS%% *} did not fit in this Mac's memory)"
   elif c=$(grep -s '^CTX=' "$env"); then
     { grep -v '^CTX=' "$env" || true; } > "$env.new" && mv "$env.new" "$env"
     say "  removed" $c "from \"$env\": the full 262144 fits in this Mac's memory"
@@ -346,7 +359,7 @@ main() {
     if [ "$TORRC_CHANGED" = 1 ]; then run "$BREW" services stop tor --keep; run "$BREW" services run tor; else already "tor service running"; fi
   else say "  Tor stays off until you pick Tor mode in critter (it starts then)"; fi
 
-  step 8 "Model (about 31 GB, resumable: run the installer again if it stops)"
+  step 8 "Model (about $MODEL_GB GB, resumable: run the installer again if it stops)"
   M=$(model_dir)
   if model_present; then already "\"$M\""
   else
@@ -357,10 +370,10 @@ main() {
       elif mkdir -p "$M" && cp -c -R "$src/." "$M/"; then :
       else
         say "  could not clone it (another volume?); downloading instead."
-        [ "$(free_gb)" -ge 40 ] || die "critter needs 40 GB of free disk space to download the model."
+        [ "$(free_gb)" -ge "$NEED_GB" ] || die "critter needs $NEED_GB GB of free disk space to download the model."
       fi
     fi
-    local args=(download "$MODEL_REPO" --include "$MODEL_BASE-*" --local-dir "$M") h
+    local args=(download "$MODEL_REPO" --include "$MODEL_GET" --local-dir "$M" ${MODEL_REV:+--revision "$MODEL_REV"}) h
     if [ -x "$HF" ]; then
       h=$("$HF" download --help 2>&1 || true)
       case $h in *--max-workers*) args+=(--max-workers 8);; esac
@@ -370,7 +383,11 @@ main() {
     run "$HF" "${args[@]}" || die "The model download stopped. Your progress is saved: run the same one-line install again to resume."
   fi
   if [ -s "$M/$MMPROJ" ]; then already "image reading"
-  else run "$HF" download "$MODEL_REPO" "$MMPROJ" --local-dir "$M" || say "  image reading (0.9 GB) did not download; critter works without it. Run the same line again to retry."; fi
+  else run "$HF" download "$MODEL_REPO" "$MMPROJ" --local-dir "$M" ${MODEL_REV:+--revision "$MODEL_REV"} || say "  image reading (0.9 GB) did not download; critter works without it. Run the same line again to retry."; fi
+
+  # A small model has a smaller context. The chats must know it even when the self-test below is skipped, or they would never be summed up in time.
+  h=$(sed -n 's/^CTX=\([1-9][0-9]*\)$/\1/p' "$INSTALL_DIR/local.env" 2>/dev/null | tail -1) || h=""
+  if ! dry && [ "${CTXS%% *}" -lt 262144 ] && [ "${h:-262144}" -gt "${CTXS%% *}" ]; then save_ctx "${CTXS%% *}"; fi
 
   step 9 "Time Machine"
   if [ -d "$INSTALL_DIR/models" ] && tmutil isexcluded "$INSTALL_DIR/models" 2>/dev/null | grep -q "\[Excluded\]"; then already "models/ excluded"
@@ -391,8 +408,8 @@ main() {
   say
   if [ "$SELFTEST_FAILED" = 1 ]; then
     say "critter is installed but the model did not start. Check:"
-    say "  - Memory: quit other big apps and try again (this Mac needs 32 GB or more)."
-    say "  - The model may be damaged: move the folder \"$(model_dir)\" to the Trash and run the same one-line install again. It downloads the model again (31 GB)."
+    say "  - Memory: quit other big apps and try again (critter needs 16 GB or more)."
+    say "  - The model may be damaged: move the folder \"$(model_dir)\" to the Trash and run the same one-line install again. It downloads the model again ($MODEL_GB GB)."
     say "  - The llama.cpp version: run \"brew upgrade llama.cpp\", then run scripts/serve.sh to see the error."
   else
     say "critter is installed in \"$INSTALL_DIR\". Double-click critter on your Desktop, press n to create your first project."

@@ -105,6 +105,7 @@ def other_model():
     sys.path.insert(0, ROOT + "/scripts"); from dash import status
     status.fetch = lambda url: '{"status":"ok"}'; status._out = lambda *a: (1, ""); check(status.model()["state"] == "off", "another program on the model's port is not taken for the model")
     status.fetch = lambda url: None; status._out = lambda *a: (0, "1"); check(status.model()["state"] == "loading", "the AI model that hangs can still be stopped")
+    versions()  # after the above and not beside it: both replace status._out
 
 
 def folders():
@@ -651,7 +652,7 @@ def fingerprints():
 
 
 # curses sends only the letters that changed, so these tests look for text on a cleared line or for what happened on disk.
-jobs = [threading.Thread(target=guard, args=(f,)) for f in (switching, widening, loading, tor, tor_switch, tor_list, two_projects, tor_down, old_tor, requests, keep_list, performance, closed_window, tor_ends, making, other_model, folders, updating, changelog, by_hand, proxy, no_sandbox, no_sandbox_left, fingerprints, by_launch, advice, put_back, versions, proxy_login, proxy_screen, proxy_box, proxy_pages, proxy_switch, pasting) if not sys.argv[1:] or f.__name__ in sys.argv[1:]]
+jobs = [threading.Thread(target=guard, args=(f,)) for f in (switching, widening, loading, tor, tor_switch, tor_list, two_projects, tor_down, old_tor, requests, keep_list, performance, closed_window, tor_ends, making, other_model, folders, updating, changelog, by_hand, proxy, no_sandbox, no_sandbox_left, fingerprints, by_launch, advice, put_back, proxy_login, proxy_screen, proxy_box, proxy_pages, proxy_switch, pasting) if not sys.argv[1:] or f.__name__ in sys.argv[1:]]
 try:
     for j in jobs: j.start()
     for j in jobs: j.join(60)

@@ -16,7 +16,15 @@ An AI coding agent that lives on your Mac. Say what you want in plain words, and
 
 ## Install
 
-You need a Mac with Apple Silicon (M1 or later), 32 GB of memory, 40 GB of free disk space and macOS 13 or later.
+You need a Mac with Apple Silicon (M1 or later), 16 GB of memory or more, and macOS 13 or later. The installer picks the AI model that fits your Mac's memory:
+
+| Memory | Model | Download | Free disk space |
+|---|---|---|---|
+| 32 GB or more | Qwen4 35B Swift Heretic | 31 GB | 40 GB |
+| 24 GB | the same, in a smaller version | 25 GB | 35 GB |
+| 16 or 18 GB | Ornith 1.5 9B Heretic | 6 GB | 15 GB |
+
+critter is made for 32 GB. With less it makes more mistakes and sums up long chats sooner. The two smaller models are new here and untested: we have not run them in critter yet.
 
 **With [Homebrew](https://brew.sh):**
 
@@ -31,7 +39,7 @@ critter
 curl -fsSL https://raw.githubusercontent.com/BananaStems/critter/stable/install.sh | bash
 ```
 
-The installer asks two questions: whether you want extra skills for security testing (No is fine), and whether it may install or update the tools it needs. Then it downloads the AI model, about 31 GB: roughly 45 minutes at 100 Mbit/s. If the download stops, run the same line again and it goes on from there.
+The installer asks two questions: whether you want extra skills for security testing (No is fine), and whether it may install or update the tools it needs. Then it downloads the AI model: for the 31 GB one, roughly 45 minutes at 100 Mbit/s. If the download stops, run the same line again and it goes on from there.
 
 After that, open critter with its icon on your Desktop, or type `critter` if you used Homebrew.
 
@@ -146,6 +154,6 @@ If Tor or the proxy fails, the AI's connections fail with it. They never fall ba
 
 ## Made with
 
-[OpenCode](https://opencode.ai) (the agent), [llama.cpp](https://github.com/ggml-org/llama.cpp) (runs the model), [Swift Qwen4 35B Heretic](https://huggingface.co/OS-Software/Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF) (the model, Apache 2.0), [Obscura](https://github.com/h4ckf0r0day/obscura) (the browser, Apache 2.0), [Tor](https://www.torproject.org) and [StevenBlack/hosts](https://github.com/StevenBlack/hosts) (the tracker list, MIT; some lists inside it are for non-commercial use only, see the notes in `scripts/trackers/hosts`).
+[OpenCode](https://opencode.ai) (the agent), [llama.cpp](https://github.com/ggml-org/llama.cpp) (runs the model), [Swift Qwen4 35B Heretic](https://huggingface.co/OS-Software/Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF) (the model, Apache 2.0), [Ornith 1.5 9B Heretic](https://huggingface.co/DanMurdoch/ornith-1.5-9b-heretic-GGUF) (the model on Macs with 16 or 18 GB, Apache 2.0; made from [Ornith 1.5 9B](https://huggingface.co/ornith-ai/Ornith-1.5-9B), MIT), [Obscura](https://github.com/h4ckf0r0day/obscura) (the browser, Apache 2.0), [Tor](https://www.torproject.org) and [StevenBlack/hosts](https://github.com/StevenBlack/hosts) (the tracker list, MIT; some lists inside it are for non-commercial use only, see the notes in `scripts/trackers/hosts`).
 
 critter itself has no licence yet.

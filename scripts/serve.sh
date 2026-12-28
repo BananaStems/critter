@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Serves Swift Qwen4 Heretic for OpenCode at http://127.0.0.1:8080/v1 (model id: qwen4-heretic, the name saved chats use).
+# Serves critter's model, an uncensored (Heretic) one that fits this Mac, for OpenCode at http://127.0.0.1:8080/v1 (model id: qwen4-heretic, the name saved chats use).
 #   scripts/serve.sh --check   only says whether the model is on this Mac (exit 1 if not)
+#   scripts/serve.sh --name    prints the model's name when it is not the one in opencode.jsonc (for scripts/agent.sh)
 #   scripts/serve.sh --has-disk-cache     whether this llama.cpp can keep chats on disk (exit 1 if not)
 #   scripts/serve.sh --forget-tor-chats   deletes what was saved there since the Tor session in NOTE began (exit 1 if it could not)
 # CTX, THINK (thinking budget) and MAXGEN (max tokens per reply) override defaults, e.g. CTX=196608 scripts/serve.sh.
@@ -53,12 +54,26 @@ case "${1:-}" in
   --has-disk-cache) serving || has_disk_cache 2>/dev/null; exit ;;   # serving: one started before llama.cpp was replaced
   --forget-tor-chats) forget_tor_chats; exit ;;
 esac
-MODEL="$ROOT/models/qwen4-swift-heretic/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-IQ4_XS-00001-of-00002.gguf"
-for f in "$MODEL" "${MODEL/00001-of/00002-of}"; do
-  [ -s "$f" ] || { echo "The AI model is not on this Mac yet (missing: ${f##*/})." >&2; exit 1; }
+# The largest model that is here and that this Mac's memory allows. install.sh (pick_model) has the same folders, files and limits.
+# The small ones are untried on real 16 and 24 GB Macs: their context, --cache-ram and --ctx-checkpoints are worked out from the files' sizes.
+MEM=$(sysctl -n hw.memsize 2>/dev/null) || MEM=$((32 << 30))
+SWIFT=Swift-Qwen4-35B-A3B-Uncensored-Heretic NAME="" SIZE=""
+TABLE=(--lazy-mode on -ot per_layer_token_embd=CPU)   # Swift's n-gram table stays on the SSD
+for t in 32 24 16; do
+  [ "$((MEM >> 30))" -ge "$t" ] || continue
+  case $t in
+    32) MODEL=qwen4-swift-heretic/$SWIFT-UD-IQ4_XS-00001-of-00002.gguf GB=31 FULL=262144 RAM=4096 TEMP=1.0 OPTS=("${TABLE[@]}") ;;
+    24) MODEL=qwen4-swift-small/$SWIFT-GSQ-RCO-IQ2_S-00001-of-00002.gguf GB=25 FULL=98304 RAM=2048 TEMP=1.0 OPTS=("${TABLE[@]}" --ctx-checkpoints 8) ;;
+    16) MODEL=ornith-9b/Ornith-1.5-9B-Heretic-Q4_K_M.gguf GB=6 FULL=98304 RAM=2048 TEMP=0.6 OPTS=(--ctx-checkpoints 8) NAME="Ornith 1.5 9B Heretic" ;;   # 0.6: its makers' advice for code
+  esac
+  MODEL="$ROOT/models/$MODEL"; SIZE=${SIZE:-$GB}
+  [ ! -s "$MODEL" ] || [ ! -s "${MODEL/00001-of/00002-of}" ] || break
+  MODEL=""
 done
-[ "${1:-}" = --check ] && exit 0
-MMPROJ="${MODEL%/*}/mmproj-Qwen4-35B-A3B-BF16.gguf"  # reads images; the model works without it
+[ -n "${MODEL:-}" ] || { echo "The AI model is not on this Mac yet${SIZE:+ (about $SIZE GB)}." >&2; exit 1; }
+case "${1:-}" in --check) exit 0 ;; --name) [ -z "$NAME" ] || echo "$NAME"; exit 0 ;; esac
+CTX=${CTX:-$FULL}
+MMPROJ="${MODEL%/*}/mmproj-Qwen4-35B-A3B-BF16.gguf"; [ "$t" != 16 ] || MMPROJ="${MODEL%/*}/mmproj-ornith-1.5-9b-f16.gguf"  # reads images; the model works without it
 [ ! -f "$MMPROJ" ] || set -- --mmproj "$MMPROJ" "$@"
 # Saved session starts (scripts/session-start), outside the kit so that sandboxed agents can neither read nor change them.
 # One folder per model file, because a start read by another model gives wrong answers; the other folders are deleted.
@@ -69,7 +84,6 @@ find "$STARTS" -mindepth 1 -maxdepth 1 ! -name "$KEY" -exec rm -rf {} +
 # deletes its chats: an OpenCode that outlived its agent.sh could still add to them.
 ps -o command= -p "$(cat "$NOTE" 2>/dev/null)" 2>/dev/null | grep -qE '^([^ ]*/)?bash .*scripts/(start|agent)\.sh' ||
   ps -axo command= | grep -qE '^([^ ]*/)?opencode --standalone' || forget_tor_chats
-RAM=4096
 # One folder per model and llama.cpp version, as the file format may change; the other folders are deleted.
 CHAT_KEY="$KEY-$(llama-server --version 2>&1 | shasum | cut -c1-12)"
 if has_disk_cache && (umask 077; mkdir -p "$CHATS/$CHAT_KEY") && ours "$CACHES" "$CHATS" "$CHATS/$CHAT_KEY" && chmod 700 "$CHATS" "$CHATS/$CHAT_KEY"; then
@@ -78,16 +92,16 @@ if has_disk_cache && (umask 077; mkdir -p "$CHATS/$CHAT_KEY") && ours "$CACHES" 
   if [ $(($(df -k "$CHATS" | awk 'NR == 2 { print $4 }') + $(du -sk "$CHATS" | cut -f1))) -ge $((30 << 20)) ]; then
     set -- --cache-disk "$CHATS/$CHAT_KEY" --cache-disk-max-size 20480 "$@"
     # Only what fits in --cache-ram is saved: a chat of 206,000 tokens took 4,875 MiB. A Mac with a smaller context sums chats up before 4096 is full.
-    [ "${CTX:-262144}" -lt 262144 ] || RAM=5120
+    [ "$CTX" -lt 262144 ] || [ "$RAM" -lt 4096 ] || RAM=5120
   else echo "Chats are not saved to disk: less than 30 GB is free, counting what the saved chats already take." >&2; fi
 fi
 # No connections out: it fetches any picture address a client names, and in Tor mode the AI is a client.
 exec /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network-outbound)' llama-server --metrics -m "$MODEL" --slot-save-path "$STARTS/$KEY" \
-  --alias qwen4-heretic --port 8080 --cors-origins localhost -np 1 -c "${CTX:-262144}" -fa on --jinja \
+  --alias qwen4-heretic --port 8080 --cors-origins localhost -np 1 -c "$CTX" -fa on --jinja \
   -ctk q8_0 -ctv q8_0 --cache-ram "$RAM" \
-  --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU \
+  --load-mode mmap "${OPTS[@]}" \
   --spec-type draft-mtp,ngram-mod --spec-draft-p-min 0.6 --prio 2 \
-  --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 \
+  --temp "$TEMP" --top-p 0.95 --top-k 20 --min-p 0.0 \
   --chat-template-kwargs '{"reasoning_effort":"xhigh"}' \
   --reasoning-budget "${THINK:-8192}" --reasoning-budget-message "Thinking budget reached. Act now." \
   -n "${MAXGEN:-24576}" "$@"  # extra flags pass through; loop backstops: ~4.5 min of thinking, ~13 min per reply at 30 tok/s

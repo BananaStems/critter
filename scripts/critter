@@ -2,7 +2,7 @@
 # `critter`, the command from Homebrew (BananaStems/homebrew-tap): opens critter. The first time, or when an install broke off, it runs the
 # installer: the same one as the install line in README.md. INSTALL_DIR: another folder than ~/critter.
 kit=${INSTALL_DIR:-$HOME/critter}
-if [ -x "$kit/scripts/launch" ] && ls "$kit"/models/*/*-00002-of-00002.gguf >/dev/null 2>&1; then exec "$kit/scripts/launch" "$@"; fi
+if [ -x "$kit/scripts/launch" ] && "$kit/scripts/serve.sh" --check >/dev/null 2>&1; then exec "$kit/scripts/launch" "$@"; fi
 installer=$(curl -fsSL https://raw.githubusercontent.com/BananaStems/critter/stable/install.sh) ||
   { echo "critter: the installer could not be fetched from GitHub. Check your connection, then type critter again." >&2; exit 1; }
 exec /bin/bash -c "$installer" critter

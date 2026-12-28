@@ -69,18 +69,21 @@ LOCAL_ENV="${LOCAL_ENV:-$ROOT/local.env}"; SEC=""
 # The browser's tools, on this mode's port (scripts/tor-browser).
 PORT=9223; [ "$ROUTED" = 1 ] && PORT=9222
 PROV="\"mcp\":{\"servers\":{\"obscura\":{\"type\":\"remote\",\"url\":\"http://127.0.0.1:$PORT/mcp\"}}}"
+unset NGROK_AUTHTOKEN   # one set in the user's own shell is not for the agent, nor for what it starts
+MODEL=$("$ROOT/scripts/serve.sh" --name 2>/dev/null) || MODEL=""   # the name on screen, on a Mac with a smaller model
+[ -z "$MODEL" ] || MODEL="\"name\":\"$MODEL\""
 if [ -f "$LOCAL_ENV" ]; then
   CTX=$(grep -E '^CTX=' "$LOCAL_ENV" | tail -1); CTX=${CTX#CTX=}  # parsed, never sourced
   case "$CTX" in
     "") ;;
     0*|*[!0-9]*) echo "ignoring CTX in $LOCAL_ENV: it must be a number without leading zeros" >&2 ;;
-    *) PROV="$PROV,\"providers\":{\"llamacpp\":{\"models\":{\"qwen4-heretic\":{\"limit\":{\"context\":$CTX}}}}}"
+    *) MODEL="${MODEL:+$MODEL,}\"limit\":{\"context\":$CTX}"
        # A smaller context has almost no room beside opencode.jsonc's buffer of 62,144. The sidebar has the same rule (critter-status/tui.tsx).
        [ "$CTX" -ge 262144 ] || PROV="$PROV,\"compaction\":{\"buffer\":26000}" ;;
   esac
 fi
+[ -z "$MODEL" ] || PROV="$PROV,\"providers\":{\"llamacpp\":{\"models\":{\"qwen4-heretic\":{$MODEL}}}}"
 
-unset NGROK_AUTHTOKEN   # one set in the user's own shell is not for the agent
 CRITTERS="${CRITTER_CRITTERS:-$HOME/Library/Application Support/critter/critters}"; unset CRITTER_CRITTERS   # for tests; the AI need not know where they are
 unset CRITTER_ROUTE CRITTER_UDP   # only a routed session has a route, and only one with the proxy has UDP
 LOCAL_PROXY="${CRITTER_TEST_LOCAL_PROXY:-}"; unset CRITTER_TEST_LOCAL_PROXY   # for tests: goes to scripts/tor-browser only, never to the AI
