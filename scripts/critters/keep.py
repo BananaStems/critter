@@ -3,12 +3,12 @@
   keep.py <project folder> --open   gives the project an egg, or brings its critter back, and prints the critter's key ("" without one)
   keep.py <project folder>          follows the project until SIGTERM, or until the program that started it has ended
 One keeper at a time holds <key>.lock and writes. What the chat's screens have shown stands in <key>.seen, the number of an evolution."""
-import fcntl, hashlib, hmac, json, os, random, re, signal, sys, time, traceback
+import fcntl, hashlib, hmac, json, math, os, random, re, signal, sys, time, traceback
 
 sys.dont_write_bytecode = True   # a cache file new in the kit would count as a change after a session without the sandbox
 import life
 from cast import CAST, look
-from read import HABITS, MOST, Refused, actions, chats, dones
+from read import HABITS, MOST, Refused, actions, chats, dones, prompted
 
 EVERY, WAIT = 10, 20   # seconds: between two rounds, and the longest that a chat waits for its critter
 TEXT = 200   # characters of a finished task that are kept
@@ -70,6 +70,12 @@ class Keeper:
         name = lambda r: (r["k"], r.get("id") or r.get("job", "")[:TEXT]); known = {name(r) for r in self.records if r["k"] in ("act", "done")}
         for r in sorted(new, key=lambda r: r.get("updated", r["ts"] * 1000)):   # as `since` goes on from the newest: a round that is cut off must lose nothing
             if name(r) not in known and len(self.records) < MOST: self.add(r); known.add(name(r))
+        # Looked for until this egg has one. By place in the diary: one from before the egg was laid again may bear a later time.
+        if not self.full and life._last(self.records, "prompt", "hatch")["k"] == "hatch" and not any(r["k"] == "evolve" for r in self.records):
+            try:
+                ts = prompted(self.project, math.ceil(born * 1000), int(now * 1000))
+                if ts: self.add({"k": "prompt", "ts": ts})
+            except Refused as e: note(e)
         if not self.full:
             try: self.listen(now, born)
             except Refused as e: note(e)

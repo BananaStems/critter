@@ -24,8 +24,8 @@ def raise_(project, hours=0, chats=0, goal="", **seen):
         git("init", "-q"); git("add", "-A"); git("commit", "-qm", project)
         with open(f"{folk(w)}/{git('rev-parse', 'HEAD')[:12]}.live.json", "w") as f: json.dump({"name": "Egg", "mark": "", **seen}, f)
         if chats:
-            os.makedirs(p + "/.sessions/data/opencode"); db = sqlite3.connect(p + "/.sessions/data/opencode/opencode.db"); db.execute("CREATE TABLE session_v2 (id, parent_id, time_updated, time_archived)")
-            db.executemany("INSERT INTO session_v2 VALUES (?, NULL, ?, NULL)", [(i, int((time.time() - (hours + i) * 3600) * 1000)) for i in range(chats)]); db.commit(); db.close()
+            os.makedirs(p + "/.sessions/data/opencode"); db = sqlite3.connect(p + "/.sessions/data/opencode/opencode.db"); db.execute("CREATE TABLE session_v2 (id, parent_id, time_updated, time_archived)"); db.execute("CREATE TABLE session_message (session_id, type)")
+            db.executemany("INSERT INTO session_v2 VALUES (?, NULL, ?, NULL)", [(i, int((time.time() - (hours + i) * 3600) * 1000)) for i in range(chats)]); db.executemany("INSERT INTO session_message VALUES (?, 'user')", [(i,) for i in range(chats)]); db.commit(); db.close()
     return do
 
 
@@ -50,7 +50,7 @@ def tanks_whole():
     def outline(rows):
         at = [(y, x) for y, r in enumerate(rows) for x, c in enumerate(r) if c == "c"]; top, side = min(y for y, _ in at), min(x for _, x in at)
         return frozenset((y - top, x - side) for y, x in at)
-    bad, still = [], []
+    bad, still, sunk = [], [], []
     for name in cast.CAST:
         mini = cast.look(name, mini=True); n = round(len(mini) * .7); forms = [mini, mini[:n] + mini[n + 1:]]
         whole = {outline(f) for f in forms + [[r[::-1] for r in f] for f in forms]}
@@ -61,10 +61,11 @@ def tanks_whole():
                     rows = tanks.tank(mini, 3, t, chosen, resting, sign, w, t % 12)
                     if len(rows) != 18 or {len(r) for r in rows} != {w} or outline(rows) not in whole or ("?" in "".join(rows)) != bool(sign) or sign and any(c in "abcw" for c in rows[1]): bad.append((name, w, chosen, resting, t))
                     if (not chosen or t % 12 in (0, 7)) and "c" not in rows[16]: still.append((name, w, t))  # it stands on the soil, but for its hop
+                    if "c" in rows[17]: sunk.append((name, w, sign, t))
         for t in range(60):
             rows = tanks.portrait(name, cast.look(name), t); c = "".join(rows).count("c")
             if len(rows) != 36 or {len(r) for r in rows} != {38} or (c != "".join(cast.look(name)).count("c") if t % 30 != 26 else not c): bad.append((name, "in detail", t))
-    check(bad == [], f"tanks_whole: every critter whole in every picture {bad[:3]}"); check(still == [], f"rests: on the bottom {still[:3]}")
+    check(bad == [], f"tanks_whole: every critter whole in every picture {bad[:3]}"); check(still == [], f"rests: on the bottom {still[:3]}"); check(sunk == [], f"rests: never into the soil {sunk[:3]}")
     check(all(tanks.portrait("", [], 0) == tanks.portrait("", [], t) for t in range(60)), "dry: nothing in a tank moves but the critter")
     eyes = [n for n, c in cast.CAST.items() if c["eyes"] and tanks.portrait(n, cast.look(n), 26)[2:35] == tanks.portrait(n, cast.look(n), 25)[2:35]]
     check(eyes == [] and all(len(tanks.new(w, on)) == 18 and {len(r) for r in tanks.new(w, on)} == {w} for w in (17, 22) for on in (0, 1)), "they blink, and the last tank has its size")
@@ -257,7 +258,7 @@ def project_info():
     check(len(goal) == 2 and goal[1].endswith("…") and "for the shop" not in w.screen(), f"the goal in two lines: {goal}")
     w.type(RIGHT); check(w.shows("Nib, Baby", "Short.") and re.search("1 chat, (yesterday|2 days ago)", side(w)), "of the other project too"); w.type(LEFT); quit_(w)
     w = Critter("info-small", before=before); w.home(); check(w.shows("Mapmoth, Adult", "2 hours ago", "14 chats") and "dinners" not in w.screen(), "the smallest window leaves out the goal")
-    w.type(RIGHT + "\n"); w.until("SESSION-OPEN"); db = sqlite3.connect(w.kit + "/projects/beta/.sessions/data/opencode/opencode.db"); db.execute("INSERT INTO session_v2 VALUES (9, NULL, ?, NULL)", (int(time.time() * 1000),)); db.commit(); db.close()
+    w.type(RIGHT + "\n"); w.until("SESSION-OPEN"); db = sqlite3.connect(w.kit + "/projects/beta/.sessions/data/opencode/opencode.db"); db.execute("INSERT INTO session_v2 VALUES (9, NULL, ?, NULL)", (int(time.time() * 1000),)); db.execute("INSERT INTO session_message VALUES (9, 'user')"); db.commit(); db.close()
     w.leave(); w.home(); check(w.shows("2 chats", "just now"), "read again after a session"); quit_(w)
     def private(w): raise_("alpha", 1, 1)(w); os.makedirs(w.kit + "/projects/alpha/.sessions/tor"); os.rename(w.kit + "/projects/alpha/.sessions/data", w.kit + "/projects/alpha/.sessions/tor/data")
     w = Critter("info-private", before=private); w.home(); check(w.shows("no normal chats yet") and "opened" not in w.screen(), "a project with a Tor chat only is not said to be new"); quit_(w)
@@ -329,8 +330,9 @@ def plain():
 def still():
     words = lambda w: re.sub(r"\d+", "", w.screen())  # without the numbers: this Mac's free memory and disk change by themselves
     for name, before, moves in (("moving", None, True), ("still", lambda w: open(w.d + "/still", "w").close(), False)):
-        w = Critter(name, size=LARGE, before=before); w.home(); w.type(RIGHT); w.until("\0", 3); n, was = len(w._all), words(w); w.until("\0", 2)
-        check((len(w._all) > n) == moves and words(w) == was, f"still: {name}"); quit_(w)
+        w = Critter(name, size=LARGE, before=before); w.home(); w.type(RIGHT); w.until("\0", 3); n, was = len(w._all), words(w); w.until("\0", 4 if moves else 2); now = words(w)  # two resting eggs can lie still for almost 3 seconds
+        changed = [f"{a.strip()} > {b.strip()}" for a, b in zip(was.split("\n"), now.split("\n")) if a != b]
+        check((len(w._all) > n) == moves and now == was, f"still: {name} {len(w._all) - n} bytes, changed: {changed[:3]}"); quit_(w)
 
 
 def grows_once():

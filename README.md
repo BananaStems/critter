@@ -57,15 +57,15 @@ Already have critter? `brew install bananastems/tap/critter` adds the `critter` 
   <img src="docs/evolution.gif" width="640" alt="A click on Evolve: the critter in its tank glows, melts into light and lands in its next form">
 </p>
 
-Each project starts with an egg. It hatches when the AI finishes its first task, and then grows: Baby, Teen, Adult, Titan, Myth.
+Each project starts with an egg. It hatches while the AI works on your first prompt, and then grows: Baby, Teen, Adult, Titan, Myth.
 
 - **Luck picks its next form.** Hard work and long chats shift the odds.
 - **Hard problems count most.** Trying many ways to solve one problem makes it grow. Doing the same thing again earns nothing.
 - **It shows what the AI is doing.** It hops when the AI needs you and wears a bandage while tests fail.
-- **It waits for you.** When it is ready to change, an **Evolve** button appears beside its name. Press it and watch. The next change comes at least 6 hours later.
+- **It waits for you.** After hatching, when it is ready to change, an **Evolve** button appears beside its name. Press it and watch. The next change comes at least 6 hours later.
 - **It cannot die.** There is no hunger and there are no streaks. When a project is finished you can retire its critter, and it passes one trait on to your next egg.
 
-Press **C** in critter for its life so far, the field guide and the critters you have retired. There are 17 to find.
+Press **C** in critter for its life so far, the field guide and the critters you have retired. There are 145 to find.
 
 ## Your first project
 

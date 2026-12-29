@@ -188,6 +188,7 @@ def refresh(st, kit, name):
         for n in set(st.projects) - set(names):
             st.info.pop(n, None)
         st.projects = names
+        st.recall(came)
         learn(st, kit, came)
     st.selected = names.index(name) if name in names else len(names)
 
@@ -820,8 +821,7 @@ def apply_request(win, st, what, on):
         return
     if not proxy_page(win, st, net):
         return
-    here = st.name
-    st.lists = {here: st.lists.get(here, st.net)}  # the chat stays in the list it began in; another project's would now open on this route
+    st.lists[st.name] = st.lists.get(st.name) or st.net  # the chat stays in the list it began in
     st.tor, st.proxy = tor, proxy
 
 
@@ -873,9 +873,17 @@ def ready(win, kit, name):
     return False
 
 
+def save(win, st):
+    try:
+        st.save()
+    except OSError as e:
+        notice(win, "Tor and the proxy will not stay as they are now", f"The switches of {cut(st.name, 40)} could not be saved: {e.strerror}")
+
+
 def session(win, kit, st, chat):
     """Lend the terminal to start.sh and OpenCode until the project is left. Returns the switch the sidebar asked for, or None."""
     name = st.name
+    save(win, st)  # the window may be closed on the chat
     state.take_request(kit, name)  # drops one left from before
     curses.endwin()
     # Ctrl-C stops what runs in front, not critter. A function, since an ignored signal would be ignored by start.sh too.
@@ -916,10 +924,13 @@ def run(win, kit, st):
     check_left(win, kit)  # before the poller runs any of critter's scripts
     poller = Poller(st.history)
     poller.start()
+    st.recall(st.projects)
     learn(st, kit, st.projects)
     win.timeout(250)
     check_proxy(win, st)
     while True:
+        save(win, st)
+        st.recall([st.name] * bool(st.name))  # only here: a project opens as the screen said
         refresh(st, kit, st.name)
         draw(win, st, poller.snap)
         k, new = win.getch(), poller.snap["updates"]
@@ -950,7 +961,10 @@ def run(win, kit, st):
             critters.pages(win, kit, st.name, st.still)
             learn(st, kit, [st.name] * bool(st.name))  # it may have retired
         if action == "new":
-            refresh(st, kit, new_project(win, kit) or st.name)
+            net, made = state.net_name(st.tor, st.proxy), new_project(win, kit)
+            refresh(st, kit, made or st.name)
+            if made:  # as the screen showed, and nothing of an earlier project with this name
+                st.nets[made], st.lists[made] = net, ""
         if action == "output":
             show_output(kit, st.name)
         if action == "stop-model" and (poller.snap["model"] or {}).get("state") in ("ready", "loading"):
@@ -964,13 +978,13 @@ def run(win, kit, st):
             proxy_login(win)
             if "proxy" in st.net and had and not state.has_proxy_login():  # with S off it stays as it was: nothing then opens without a login
                 st.proxy = False
-                st.lists.clear()
+                st.lists.pop(st.name, None)
         if action == "proxy":
             was = "proxy" in st.net
             on = not was and (state.has_proxy_login() or proxy_login(win))
             if on != was:
                 st.proxy, st.sandbox = on, True
-                st.lists.clear()  # back to the list of the mode chosen
+                st.lists.pop(st.name, None)  # back to the list of the mode chosen
         if action == "no-sandbox":
             if not check_left(win, kit):
                 notice(win, *OTHER_WINDOW)

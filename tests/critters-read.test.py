@@ -7,12 +7,15 @@ sys.dont_write_bytecode = True   # no cache files in the kit
 HERE = os.path.dirname(os.path.realpath(__file__)); CRITTERS = os.path.join(HERE, "..", "scripts", "critters")
 sys.path[:0] = [CRITTERS, HERE]
 import read
-from read import Refused, about, actions, chats, classify, dones
+from read import Refused, about, actions, chats, classify, dones, prompted
 
 T = os.path.realpath(tempfile.mkdtemp(prefix="critter-critters-"))
 results = []
 DAY0 = int(time.mktime((2026, 12, 1, 0, 0, 0, 0, 0, -1)))
 STORE, TOR, PROXY, TOR_PROXY = (f".sessions/{l}data/opencode/opencode.db" for l in ("", "tor/", "proxy/", "tor-proxy/"))
+
+
+at = lambda h: DAY0 + h * 3600   # that hour of 01/12/2026, in seconds
 
 
 def check(ok, what): results.append(bool(ok)); print(("ok   " if ok else "FAIL ") + what, flush=True)
@@ -206,9 +209,12 @@ def own_git_settings():
     finally: del os.environ["GIT_CONFIG_GLOBAL"]
 
 
-def chat(p, where, id, updated, parent=None, archived=None):
+def chat(p, where, id, updated, parent=None, archived=None, empty=False):
     db = p.store(where); db.execute("CREATE TABLE IF NOT EXISTS session_v2 (id text PRIMARY KEY, parent_id text, time_updated integer NOT NULL, time_archived integer)")
-    db.execute("INSERT INTO session_v2 VALUES (?,?,?,?)", (id, parent, updated, archived)); return db
+    db.execute("INSERT INTO session_v2 VALUES (?,?,?,?)", (id, parent, updated, archived))
+    db.execute("CREATE TABLE IF NOT EXISTS session_message (id text PRIMARY KEY, session_id text, type text, seq integer, time_created integer, time_updated integer, data text)")
+    if not empty: db.execute("INSERT INTO session_message (id, session_id, type) VALUES (?,?,'user')", (f"u-{id}", id))
+    return db
 
 
 def about_a_project():
@@ -217,6 +223,8 @@ def about_a_project():
     index("# Brain\n\n## Goal \n- Build\ta shed.\n\n  - By \x07May - or June.\nPlain line\n\n## Next\n- Other\n\n## Goal\n- Second\n")
     chat(p, STORE, "a", 5000); chat(p, STORE, "b", 9000); chat(p, STORE, "helper", 99000, parent="a"); db = chat(p, STORE, "old", 88000, archived=1)
     same(about(p.dir), {"goal": "Build a shed.\nBy May - or June.\nPlain line", "chats": 2, "opened": 9.0}, "about")
+    chat(p, STORE, "new", 99000, empty=True); same((about(p.dir)["chats"], about(p.dir)["opened"]), (2, 9.0), "about: an empty chat is no chat")
+    q = Project("about-empty"); chat(q, STORE, "new", 99000, empty=True); same(about(q.dir), {"goal": "", "chats": 0, "opened": None}, "about: only an empty chat")
     index("# Brain\n## Goals\n- x\n"); same(about(p.dir)["goal"], "", "about: no goal")
     for bad in ("x", 9e999, -5, 10 ** 17):
         db.execute("UPDATE session_v2 SET time_updated = ?", (bad,)); same((about(p.dir)["chats"], about(p.dir)["opened"]), (2, None), f"about: {bad!r} is no time")
@@ -228,9 +236,9 @@ def about_no_routed():
 
 
 def about_hostile():
-    def quick(p, what, want=""):
+    def quick(p, what, want="", within=1):
         t = time.time(); got = about(p.dir); took = time.time() - t
-        check(took < 1 and got == {"goal": want, "chats": 0, "opened": None}, f"about_hostile: {what}, {took:.2f} s" + ("" if got["goal"] == want else f": {got!r}"[:200]))
+        check(took < within and got == {"goal": want, "chats": 0, "opened": None}, f"about_hostile: {what}, {took:.2f} s" + ("" if got["goal"] == want else f": {got!r}"[:200]))
     open(T + "/outside.md", "w").write("## Goal\n- secret\n"); os.makedirs(T + "/outside"); open(T + "/outside/INDEX.md", "w").write("## Goal\n- secret\n")
     p = Project("h-link"); os.makedirs(p.dir + "/brain"); f = p.dir + "/brain/INDEX.md"; os.symlink(T + "/outside.md", f); quick(p, "INDEX.md is a link")
     os.unlink(f); os.mkfifo(f); quick(p, "a pipe")
@@ -242,6 +250,13 @@ def about_hostile():
     for name, sql in (("view", "CREATE VIEW session_v2 AS SELECT 1 AS id, NULL AS parent_id, 5 AS time_updated, NULL AS time_archived"), ("virtual table", "CREATE VIRTUAL TABLE session_v2 USING fts5(id, parent_id, time_updated, time_archived)"),
                       ("computed column", "CREATE TABLE session_v2 (id, parent_id, time_archived, time_updated AS (length(id)))"), ("other columns", "CREATE TABLE session_v2 (id)")):
         p = Project("h-" + name); p.store().execute(sql); quick(p, name)
+    for name, sql in (("the messages are a view", "CREATE VIEW session_message AS SELECT 'a' AS session_id, 'user' AS type"), ("no messages", None)):
+        p = Project("h-" + name); db = chat(p, STORE, "a", 5000); db.execute("DROP TABLE session_message"); sql and db.execute(sql); quick(p, name)
+    p = Project("h-slow"); db = p.store()   # no index: every chat scans the messages again, past rows that take long to step over
+    db.executescript("""CREATE TABLE session_v2 (id, parent_id, time_updated, time_archived); CREATE TABLE session_message (data, session_id, type);
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000) INSERT INTO session_v2 SELECT i, NULL, 5000, NULL FROM n;
+        INSERT INTO session_message VALUES (zeroblob(20000000), 'x', 'user'), (zeroblob(20000000), 'x', 'user'), (zeroblob(20000000), 'x', 'user');""")
+    db.close(); quick(p, "no index and large rows", within=2); shutil.rmtree(p.dir)
     p = Project("h-noise"); os.makedirs(p.dir + "/.sessions/data/opencode"); open(f"{p.dir}/{STORE}", "wb").write(os.urandom(9000)); quick(p, "random bytes")
     p = Project("h-store"); os.makedirs(p.dir + "/.sessions/data/opencode"); q = Project("h-other"); chat(q, STORE, "a", 5000); os.symlink(f"{q.dir}/{STORE}", f"{p.dir}/{STORE}"); quick(p, "the store is a link")
     same(about(T + "/not-there"), {"goal": "", "chats": 0, "opened": None}, "about_hostile: no such project")
@@ -256,7 +271,7 @@ def how_full():
     t = lambda i, o=0, r=0, cr=0, cw=0: {"input": i, "output": o, "reasoning": r, "cache": {"read": cr, "write": cw}}
     p = Project("full"); same(chats(p.dir, 0, 1000), [], "how_full: never opened"); db = p.store()
     reply(p, db, 9, "a", t(100, 50, 25, 20, 5)); reply(p, db, 10, "a", t(900)); reply(p, db, 11, "a", type="compaction", data='{"status":"completed","summary":"secret words"}'); reply(p, db, 12, "a", type="compaction", data='{"status":"running"}')
-    reply(p, db, 13, "helper", t(990), parent="a"); reply(p, db, 14, "b", t(5000)); reply(p, db, 15, "a", type="user", data='{"text":"secret words"}'); tor = p.store(TOR); reply(p, tor, 8, "c", t(300)); at = lambda h: DAY0 + h * 3600
+    reply(p, db, 13, "helper", t(990), parent="a"); reply(p, db, 14, "b", t(5000)); reply(p, db, 15, "a", type="user", data='{"text":"secret words"}'); tor = p.store(TOR); reply(p, tor, 8, "c", t(300))
     same([(ts, id, used) for ts, _, id, used in chats(p.dir, 0, 1000)], [(at(8), "c", 30), (at(9), "a", 20), (at(10), "a", 90), (at(11), "m3", 100), (at(14), "b", 100)], "how_full: all tokens, a summary is a full one, helpers and what still runs are left out")
     same(len(chats(p.dir, int(at(11) * 1000), 1000)), 2, "how_full: only what is new"); check("secret" not in repr(chats(p.dir, 0, 1000)), "how_full: no text comes out")
     p = Project("full-bad"); db = p.store()
@@ -264,6 +279,22 @@ def how_full():
     db.execute("UPDATE session_message SET time_created = 9e999 WHERE id = 'm1'"); reply(p, db, 30, "a", t(500)); same([c[3] for c in chats(p.dir, 0, 1000)], [50], "how_full: damaged ones are passed over")
     p = Project("full-old"); p.tool(p.store(), 9, "read", {"path": "a"}); check(refused(chats, p.dir, 0, 1000) and len(actions(p.dir)) == 1, "how_full: a store without them is refused, and its actions still count")
     p = Project("full-view"); p.store().executescript("CREATE VIEW session_message AS SELECT 1 AS id; CREATE TABLE session_v2 (id, parent_id)"); check(refused(chats, p.dir, 0, 1000), "how_full: a view is refused")
+
+
+def first_prompt():
+    p = Project("prompt"); same(prompted(p.dir, 0, 10**14), None, "first_prompt: never opened"); db = p.store()
+    reply(p, db, 9, "a", {}); reply(p, db, 10, "helper", type="user", data='{"text":"secret words"}', parent="a")
+    same(prompted(p.dir, 0, 10**14), None, "first_prompt: a reply and a helper's prompt are none")
+    reply(p, db, 12, "a", type="user", data="{"); reply(p, db, 11, "a", type="user", data='{"text":"secret words"}'); reply(p, p.store(TOR), 13, "b", type="user", data="{}")
+    ms = lambda h: int(at(h) * 1000)
+    same(prompted(p.dir, 0, 10**14), at(11), "first_prompt: the oldest, whatever its text")
+    same(prompted(p.dir, ms(11) + 1, 10**14), at(12), "first_prompt: only from then on")
+    same(prompted(p.dir, ms(12) + 1, 10**14), at(13), "first_prompt: a Tor chat counts")
+    same(prompted(p.dir, ms(13) + 1, 10**14), None, "first_prompt: none"); same(prompted(p.dir, 0, ms(10)), None, "first_prompt: none from a time to come")
+    for bad in ("x", 9e999, -5): db.execute("UPDATE session_message SET time_created = ?", (bad,)); same(prompted(p.dir, 0, 10**14), at(13), f"first_prompt: {bad!r} is no time")
+    p = Project("prompt-view"); p.store().executescript("CREATE VIEW session_message AS SELECT 1 AS id; CREATE TABLE session_v2 (id, parent_id)"); check(refused(prompted, p.dir, 0, 1), "first_prompt: a view is refused")
+    p = Project("prompt-text"); p.store().executescript("CREATE TABLE session_message (session_id, type, time_created text); CREATE TABLE session_v2 (id, parent_id); INSERT INTO session_v2 VALUES ('a', NULL); INSERT INTO session_message VALUES ('a', 'user', '1')")
+    same(prompted(p.dir, 0, 10**14), None, "first_prompt: nor is a time kept as text")
 
 
 def real_store():
@@ -277,7 +308,7 @@ def real_store():
     finally: o.close(); shutil.rmtree(S.T, ignore_errors=True)
 
 
-tests = [habits, kinds_and_targets, reads_the_fields, reads_on, reads_both_lists, reads_all_four_lists, skips_unfinished, failed, never_opened, refuses_link, refuses_view, leaves_no_trace, reads_a_closed_store, never_hangs, odd_dates, dones_from_history, replaced_line, has_limits, own_git_settings, about_a_project, about_no_routed, about_hostile, how_full, real_store]
+tests = [habits, kinds_and_targets, reads_the_fields, reads_on, reads_both_lists, reads_all_four_lists, skips_unfinished, failed, never_opened, refuses_link, refuses_view, leaves_no_trace, reads_a_closed_store, never_hangs, odd_dates, dones_from_history, replaced_line, has_limits, own_git_settings, about_a_project, about_no_routed, about_hostile, how_full, first_prompt, real_store]
 try:
     for t in tests:
         if sys.argv[1:] and t.__name__ not in sys.argv[1:]: continue

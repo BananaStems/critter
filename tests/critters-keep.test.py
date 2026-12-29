@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.realpath(__file__)); ROOT = os.path.dirname(HERE)
 T = os.path.realpath(tempfile.mkdtemp(prefix="critter-keep-")); os.environ["CRITTER_CRITTERS"] = T + "/critters"
 sys.path[:0] = [ROOT + "/scripts/critters", HERE]
 import keep, life
-from cast import CAST, look
+from cast import CAST, form, look
 from read import HABITS, STORES, Refused
 
 results = []
@@ -59,7 +59,15 @@ class Project:
         self.tool("true"); at = int(time.time() * 1000); db = sqlite3.connect(f"{self.dir}/{STORES[0]}", isolation_level=None); db.execute("INSERT OR IGNORE INTO session_v2 VALUES (?,NULL,?,NULL)", (chat, at))
         db.execute("INSERT INTO session_message VALUES (?,?,?,?,?,?,?)", (f"r{self.n}", chat, type, self.n, at, at, json.dumps({"status": "completed", "summary": "secret words", "tokens": {"input": percent * 2000, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}}))); db.close()
 
-    def open(self): r = subprocess.run([sys.executable, KEEP, self.dir, "--open"], env=self.env, capture_output=True, text=True, timeout=60); return r.returncode, r.stdout.strip()
+    def prompt(self, ago=0):
+        """A prompt the user sent, so many seconds ago."""
+        self.tool("true", ago=ago); at = int((time.time() - ago) * 1000); db = sqlite3.connect(f"{self.dir}/{STORES[0]}", isolation_level=None); db.execute("INSERT OR IGNORE INTO session_v2 VALUES ('ses_p',NULL,?,NULL)", (at,))
+        db.execute("INSERT INTO session_message VALUES (?,'ses_p','user',?,?,?,?)", (f"p{self.n}", self.n, at, at, json.dumps({"text": "secret words"}))); db.close()
+
+    def open(self):   # a Loam egg without a marking, so that the names and pictures are known
+        code = f"import sys; sys.path.insert(0, {ROOT + '/scripts/critters'!r}); import life, keep; life.LINES, life.MARKED = ('Loam',), 0; keep.start(sys.argv[1])"
+        r = subprocess.run([sys.executable, "-B", "-c", code, self.dir], env=self.env, capture_output=True, text=True, timeout=60)
+        return r.returncode, r.stdout.strip()
 
     def follow(self): p = subprocess.Popen([sys.executable, KEEP, self.dir], env=self.env, stderr=subprocess.DEVNULL); self.started.append(p); return p
 
@@ -194,6 +202,30 @@ def stamina(p):
     same(rooms, [39536, 200000, 200000, 200000, 1] + [200000] * 5, "stamina: the same room as in the sidebar")
     db = sqlite3.connect(f"{p.dir}/{STORES[0]}", isolation_level=None); db.execute("DROP TABLE session_message"); db.close(); n = len(p.acts()); p.tool("grep x y"); k.read(); k.read()
     same((len(p.acts()) - n, (read(p.home + "/error.log") or b"").count(b"\n")), (1, 1), "stamina: a store without it costs no work, and is noted once")
+
+
+def prompt_hatches(p):
+    p.prompt(ago=3600); p.open(); k = keep.Keeper(p.dir, p.key); k.read(); same(life.live(p.key)["name"], "Egg", "prompt_hatches: an old prompt hatches nothing")
+    p.prompt(); k.read(); k.read(); seen = life.live(p.key)
+    same(([r["k"] for r in life.load(p.key)].count("prompt"), seen["name"], [m["n"] for m in seen["moves"]]), (1, "Nib", [1]), "prompt_hatches: one record, and a Nib to watch")
+    check(b"secret" not in p.files()[".jsonl"], "prompt_hatches: no text of it is kept")
+    q = Project("prompt_twice")
+    try:
+        q.open(); two = [q.follow(), q.follow()]; check(q.held(), "prompt_hatches: a keeper started"); q.prompt(); check(until(lambda: life.live(q.key).get("name") == "Nib", 12), "prompt_hatches: by itself within 12 s")
+        for f in two: f.terminate(); f.wait(10)
+        same(sorted(r["k"] for r in life.load(q.key)), ["evolve", "hatch", "prompt"], "prompt_hatches: two keepers, one record and one evolution")
+    finally: q.stop()
+
+
+def laid_again(p):
+    ahead = time.time() + 9e6
+    for r in ({"k": "hatch", "ts": ahead, "line": "Loam", "mark": "", "heir": None}, {"k": "prompt", "ts": ahead}): life.add(p.key, r)
+    p.open(); p.prompt(); keep.Keeper(p.dir, p.key).read(); same(life.live(p.key)["name"], "Nib", "laid_again: after a wrong clock, the next prompt hatches it")
+
+
+def hatched_by_work(p):
+    p.open(); life.add(p.key, {"k": "done", "ts": time.time(), "job": "first", "note": ""}); keep.Keeper(p.dir, p.key).read(); p.prompt(); keep.Keeper(p.dir, p.key).read()
+    same((life.live(p.key)["name"], [r["k"] for r in life.load(p.key)].count("prompt")), ("Nib", 0), "hatched_by_work: no prompt is looked for after it")
 
 
 def seen_is_checked(p):
@@ -345,22 +377,25 @@ def the_ai_cannot_reach_it(_):
         for i, (route, args, end) in enumerate((("open", [], signal.SIGHUP), ("tor", ["--tor"], signal.SIGHUP), ("proxy", ["--proxy"], signal.SIGHUP), ("tor and proxy", ["--tor", "--proxy"], signal.SIGKILL))):
             Model.heard.clear(); o = Session(k, *args); what = f"the_ai_cannot_reach_it, {route}: "
             try:
-                ready = o.until(S.READY, 60); o.type("go on then"); done = o.until("All finished.", 90); on = len(k.keepers()); shown = "" if ready and done else "\n" + o.screen()
+                stood = set()   # all that ever stood in 8: a 5 could be gone by the end, as the sidebar writes there too
+                def watch(s): stood.update(read(f) for f in glob.glob(k.critters + "/*.seen")); return "All finished." in s
+                ready = o.until(S.READY, 60); o.type("go on then"); done = o.until(watch, 90); on = len(k.keepers()); shown = "" if ready and done else "\n" + o.screen()
             finally:
                 try: os.kill(o.pid, end)
                 except OSError: pass
                 os.close(o.fd); os.waitpid(o.pid, 0)
             check(ready and done and len(Model.heard) == len(STEPS), what + "every tool was tried" + shown); said = "\n".join(Model.heard); plug = (read(k.proj + "/output/plugin") or b"").decode().split("\n")
-            check(plug[0].startswith('{"name": "Egg"') and json.loads(plug[0])["project"] == "a" and plug[1] == "1", what + "the sidebar reads 9 and writes 8" + ("" if plug[0].startswith("{") else f": {plug}"))
+            line = json.loads(read(glob.glob(k.critters + "/*.jsonl")[0]).split(b"\n")[0])["line"]   # any of the eight: this one opens the real way
+            check(plug[0].startswith('{"name": "%s"' % (form([], line) if i else "Egg")) and json.loads(plug[0])["project"] == "a" and plug[1] == "1", what + "the sidebar reads 9 and writes 8" + ("" if plug[0].startswith("{") else f": {plug}"))   # the first route's prompt hatches the egg
             files = {os.path.basename(f): read(f) for f in glob.glob(k.critters + "/*")}; seen = [v for n, v in files.items() if n.endswith(".seen")]; secret = files["secret"]
             leaks = [w for w in ("age_days", '"hatch"', ".jsonl", ".live.json") if w in said]; same(leaks, [], what + "no tool or program reads 9 or the folder" + (f"\n{said}" if leaks else ""))
-            same((seen, len(secret), "x" in files, "5\n" in files.get("error.log", b"").decode()), ([b"0"], 32, False, False), what + "nor changes 8 or the folder"); check("ok-substitution" in said, what + "cat <(echo ok) still works")
+            same((len(seen), stood.union(seen) - {b"0", b"1"}, len(secret), "x" in files, "5\n" in files.get("error.log", b"").decode()), (1, set(), 32, False, False), what + "nor changes 8 or the folder: 0 or 1 is the sidebar's own"); check("ok-substitution" in said, what + "cat <(echo ok) still works")
             check(on == 1 and until(lambda: not k.keepers(), 20), what + f"one keeper, and none after {'agent.sh was killed' if end == signal.SIGKILL else 'the window closed'}" + ("" if on == 1 else f": {on}"))
             diary = [r for r in map(json.loads, read(glob.glob(k.critters + "/*.jsonl")[0]).splitlines()) if r["k"] == "act"]; ids = [r["id"] for r in diary]; check(len(ids) == len(set(ids)) and len(ids) > i, what + f"the work is in the diary, each action once ({len(ids)})"); os.remove(k.proj + "/output/plugin")
     finally: srv.shutdown(); shutil.rmtree(k.dir, ignore_errors=True); shutil.rmtree(S.T, ignore_errors=True)
 
 
-tests = [old_project_gets_an_egg, retired_comes_back, reads_only_new, cut_off, has_limits, bad_history, follows_the_store, one_keeper, takes_over, no_websites, stamina, seen_is_checked, watched_is_noted, last_reading, ends_with_parent, bad_store, slow_store, closed_folder, chat_opens_anyway, the_ai_cannot_reach_it]
+tests = [old_project_gets_an_egg, retired_comes_back, reads_only_new, cut_off, has_limits, bad_history, follows_the_store, one_keeper, takes_over, no_websites, stamina, prompt_hatches, laid_again, hatched_by_work, seen_is_checked, watched_is_noted, last_reading, ends_with_parent, bad_store, slow_store, closed_folder, chat_opens_anyway, the_ai_cannot_reach_it]
 try:
     for t in tests:
         if sys.argv[1:] and t.__name__ not in sys.argv[1:]: continue

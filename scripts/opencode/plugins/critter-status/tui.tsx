@@ -8,7 +8,7 @@ import { ftruncateSync, readFileSync, readSync, writeFileSync, writeSync } from 
 import { totalmem } from "node:os"
 import { createEffect, createMemo, createRoot, createSignal, For, on as when, onCleanup, onMount, Show } from "solid-js"
 import { createBrain } from "./brain"
-import { createTank, FPS, INK, lines, W, type Move } from "./critter"
+import { createTank, FPS, HATCH, INK, lines, W, type Move } from "./critter"
 import { goalOf, instruction } from "./goal"
 import { createMethhead, UNSANDBOXED } from "./methhead"
 import { stamina, stateOf } from "./signals"
@@ -23,7 +23,7 @@ const MODEL = "http://127.0.0.1:8080"
 const ink = (n) => RGBA.fromInts(n >> 16, (n >> 8) & 255, n & 255)
 // The panels paint their own background, so a light theme reads the same.
 const G = Object.fromEntries(Object.entries(INK).map(([name, n]) => [name, ink(n)]))
-const STAGES = ["Egg", "Baby", "Teen", "Adult", "Titan", "Myth"], WORDS = { waiting: "NEEDS YOU", stuck: "GOING IN CIRCLES", sleep: "WORN OUT" }
+const STAGES = ["Egg", "Baby", "Teen", "Adult", "Titan", "Myth"], WORDS = { waiting: "NEEDS YOU", stuck: "GOING IN CIRCLES", sleep: "WORN OUT", hatching: "HATCHING" }
 const NO_GOAL = "None yet. Tell the AI your goal and ask it to save it."
 /** The row of an MCP connector by its state: words and colour. A disabled one has none. */
 const CONNECTOR = { connected: ["● connected", G.text], pending: ["○ connecting", G.text], failed: ["○ error", G.warn], needs_auth: ["○ sign in", G.warn] }
@@ -47,6 +47,13 @@ function short(text) {
 
 /** The rows that a text takes in a panel, which has 34 columns for it. */
 const wrapped = (text) => text.split(" ").reduce(([rows, at], w) => (at && at + 1 + w.length > 34 ? [rows + 1, w.length] : [rows, at + (at && 1) + w.length]), [1, 0])[0]
+
+/** Whether something has been true for so many seconds on end. */
+const lasts = (is, secs) => {
+  const [long, setLong] = createSignal(false), now = createMemo(is)
+  createEffect(() => { setLong(false); if (now()) { const end = setTimeout(() => setLong(true), secs * 1000); onCleanup(() => clearTimeout(end)) } })
+  return long
+}
 
 export default Plugin.define({
   id: "critter.status",
@@ -77,6 +84,8 @@ export default Plugin.define({
     const due = () => (pet()?.moves ?? []).filter((m) => m.n > seen())
     /** The critter as the user knows it: the old form until the change was watched. */
     const form = () => due()[0]?.from ?? pet()
+    /** Only the egg hatches by itself, every later evolution has a button. */
+    const hatches = () => due()[0]?.n === 1
     /** A tank of this project's own: what grows in it stays the same. */
     const tank = () => createTank(parseInt(pet().key, 16) % 1e6 || 1, still)
     /** Seconds for the drawings. Not from 0, so that the critter does something else each time. */
@@ -113,16 +122,28 @@ export default Plugin.define({
       try {
         const last = JSON.parse(stash().trim().split("\n").at(-1))
         // shortcut: fresh means ours, an older one was stashed by hand; if that goes wrong, pass the launcher a mark. The wait: the box must be drawn.
-        if (Date.now() - last.timestamp < 600_000) setTimeout(() => ctx.keymap.dispatch("prompt.stash.pop"), 500)
+        if (Date.now() - last.timestamp < 600_000) setTimeout(() => ctx.renderer.currentFocusedEditor?.plainText || ctx.keymap.dispatch("prompt.stash.pop"), 500) // not over what is typed by now
       } catch {} // nothing stashed
     }
-    // From the launcher: go on with the last chat, or after a switch with the one that was open ("new": the start screen).
-    // OpenCode's own --continue shows an error in a project with none.
-    const chat = process.env.CRITTER_CHAT
-    if (ctx.ui.router.current().type === "home") { // else the plugin was loaded again, in an open chat
-      if (process.env.CRITTER_UI === "1" && chat !== "new")
-        (chat ? ctx.client.session.get({ sessionID: chat }) : ctx.client.session.list({ limit: 1, order: "desc", parentID: null, archived: false, directory: process.cwd() }).then((r) => r.data[0]))
-          .then((s) => { if (s) ctx.ui.router.navigate({ type: "session", sessionID: s.id }) }).catch(() => {}).then(unstash)
+    // From the launcher: go on with the last chat, or after a switch with the one that was open ("new": the start screen). The sidebar is in
+    // a chat only, so a critter's project without one gets an empty chat. OpenCode's own --continue shows an error in a project with none.
+    const chat = process.env.CRITTER_CHAT, home = () => ctx.ui.router.current().type === "home"
+    // Text in the start page's box does not come along to a chat, so with any there the start page stays. A message that is just being sent
+    // from it is still in the box.
+    const untouched = () => home() && !ctx.renderer.currentFocusedEditor?.plainText
+    const open = async () => {
+      const at = { location: { directory: process.cwd() } }, asked = chat && (await ctx.client.session.get({ sessionID: chat }).catch(() => {}))
+      let s = asked || (await ctx.client.session.list({ limit: 1, order: "desc", parentID: null, archived: false, directory: process.cwd() })).data[0]
+      if (!s && pet() && untouched()) { // with its agent and model named, no "Switched" lines appear above the first message
+        const { providerID, id } = (await ctx.client.model.default(at)).data
+        s = await ctx.client.session.create({ ...at, agent: "build", model: { providerID, id } })
+        // Typed while it was being made: it goes again, or it would be the newest one and open next time.
+        if (!untouched()) return ctx.client.session.remove({ sessionID: s.id })
+      }
+      if (s && untouched()) ctx.ui.router.navigate({ type: "session", sessionID: s.id })
+    }
+    if (home()) { // else the plugin was loaded again, in an open chat
+      if (process.env.CRITTER_UI === "1" && chat !== "new") open().catch(() => {}).then(unstash)
       else unstash()
     }
 
@@ -223,6 +244,7 @@ export default Plugin.define({
     const Evolve = (p) => <text wrapMode="none" selectable={false} flexShrink={0} fg={G.screen} bg={G.text} onMouseUp={(e) => { e.stopPropagation(); click(p.run)() }}>{" Evolve "}</text>
     /** Its name and stage. */
     const called = () => (form().stage ? `${form().name}, ${STAGES[form().stage]}` : form().name)
+    const changing = (move) => `${move.from.name} is ${move.n === 1 ? "hatching" : "evolving"}`
     /** What plays in a tank: the evolution that was asked for, or else a move. free: the lines there are for it. idle: the state and whether it is hurt. */
     const createPlay = (free, idle) => {
       const drawing = tank(), [now, setNow] = createSignal(), [shown, setShown] = createSignal(false), [tall, setTall] = createSignal(lines(form().stage, free())) // now: the evolution that plays. shown: its new form is there
@@ -236,7 +258,7 @@ export default Plugin.define({
           if (pic.shown && !shown()) { setShown(true); watched(change) }
           if (pic.done) setNow()
         } else {
-          if (still || state === "waiting") once = ""
+          if (still || state === "waiting" || state === "hatching") once = ""
           const move = once || (state === "idle" && due().length ? "ready" : state)
           calm = move === "idle"
           pic = drawing.draw(form(), move, clock(), hurt, free())
@@ -254,32 +276,38 @@ export default Plugin.define({
     /** The critter in its tank, its name, and its stamina: how much room the chat has left. It shows what the AI is doing. */
     const Critter = (p) => {
       const left = createMemo(() => stamina(used(p.id)?.percent, !sized(p.id))), low = () => left() <= 15
-      const is = createMemo(() => stateOf({ asking: ctx.data.session.family(p.id).some((s) => ctx.data.session.form.list(s)?.length || ctx.data.session.permission.list(s)?.length),
+      /** When the newest prompt was sent; none before the first. The egg stirs from the first one that it was there for. */
+      const sent = createMemo(() => ctx.data.session.message.list(p.id)?.findLast((m) => m.type === "user")?.time.created)
+      const stirs = () => hatches() || (!form().stage && sent() >= pet().laid * 1000), late = lasts(stirs, 30)
+      const doing = createMemo(() => stateOf({ asking: ctx.data.session.family(p.id).some((s) => ctx.data.session.form.list(s)?.length || ctx.data.session.permission.list(s)?.length),
         running: ctx.data.session.status(p.id) === "running", parts: calls(p.id), stamina: left(), habits: pet().habits }))
+      const is = createMemo(() => (stirs() && (hatches() || !late()) && doing().state !== "waiting" ? { ...doing(), state: "hatching" } : doing()))
       const size = useTerminalDimensions()
       /** What the goal and the status leave: 3 rows are around the panels, 15 are their edges and the rows that are always there. */
-      const free = () => size().height - 18 - wrapped(short(goal()) || NO_GOAL) - connectors(p.id).length - !!UNSANDBOXED
+      const free = () => size().height - 18 - wrapped(short(goal()) || NO_GOAL) - connectors(p.id).length - !!UNSANDBOXED - !form().stage // an egg has a text of two rows in place of its stamina
       const { Tank, play, now, shown, happy, eat } = createPlay(free, is)
-      const title = () => `${methhead.on(p.id) ? "METHHEAD, " : ""}${now() ? "EVOLVING" : WORDS[is().state] ?? mode(p.id).toUpperCase()}`
+      const cracked = lasts(() => is().state === "hatching", HATCH + 0.2) // the tank may draw the first crack that much later
+      createEffect(() => { if (cracked() && is().state === "hatching" && hatches() && !now()) play(due()[0]) })
+      const title = () => `${methhead.on(p.id) ? "METHHEAD, " : ""}${now()?.n > 1 ? "EVOLVING" : now() && is().state !== "waiting" ? "HATCHING" : WORDS[is().state] ?? mode(p.id).toUpperCase()}`
       createEffect(when(() => pet().done, (now, before) => { if (now > before) happy() }))
       createEffect(when(() => { const m = ctx.data.session.message.list(p.id)?.findLast((m) => m.type === "compaction"); return [m?.id, m?.status] }, ([id, now], before) => { if (id === before?.[0] && now === "completed" && before[1] !== now) eat() }))
       return <Panel title={title()} more=" ► LIFE " pad={0} onClick={() => openCompanion(p.id)}>
         <Tank />
         <box paddingLeft={1}>
-          <box flexDirection="row" justifyContent="space-between" paddingRight={1}><text wrapMode="none" fg={G.text}><b>{!now() ? called() : shown() ? `It became ${now().to.name}!` : `${now().from.name} is evolving`}</b></text>
-            <Show when={due().length && !now()}><Evolve run={() => play(due()[0])} /></Show></box>
-          <box flexDirection="row" height={1}><text width={8} fg={G.quiet}>Stamina</text>
+          <box flexDirection="row" justifyContent="space-between" paddingRight={1}><text wrapMode="none" fg={G.text}><b>{!now() ? called() : shown() ? `It became ${now().to.name}!` : changing(now())}</b></text>
+            <Show when={due().length && !hatches() && !now()}><Evolve run={() => play(due()[0])} /></Show></box>
+          <Show when={form().stage} fallback={<text height={2} wrapMode="word" fg={G.quiet}>{stirs() ? "Something is moving in there." : `Send ${sent() ? "a" : "your first"} prompt to hatch your critter`}</text>}><box flexDirection="row" height={1}><text width={8} fg={G.quiet}>Stamina</text>
             <Show when={left() !== undefined} fallback={<text wrapMode="none" fg={G.quiet}>after the next reply</text>}>
               <box width={20} height={1} backgroundColor={G.track}><box width={Math.round(left() / 5)} height={1} backgroundColor={low() ? G.warn : G.text} /></box>
               <text wrapMode="none" fg={low() ? G.warn : G.text}>{`${left()}%`.padStart(5)}</text>
-            </Show></box>
+            </Show></box></Show>
         </box>
       </Panel>
     }
 
     /** Behind a click on the critter: all of it, large, and what is known about it. An evolution can play here too. */
     const Companion = (p) => {
-      const size = useTerminalDimensions(), high = () => Math.max(8, Math.floor(size().height * 0.6)), { Tank, play, now, shown } = createPlay(() => high(), () => ({ state: "idle", hurt: false }))
+      const size = useTerminalDimensions(), high = () => Math.max(8, Math.floor(size().height * 0.6)), { Tank, play, now, shown } = createPlay(() => high(), () => ({ state: hatches() ? "hatching" : "idle", hurt: false }))
       const left = createMemo(() => stamina(used(p.id)?.percent, !sized(p.id)))
       const Fact = (f) => <box flexDirection="row"><text width={11} flexShrink={0} fg={G.quiet}>{f.name}</text><text flexGrow={1} flexShrink={1} flexBasis={0} wrapMode="word" fg={f.fg ?? G.text}>{f.value}</text></box>
       const Press = (b) => <text wrapMode="none" selectable={false} fg={G.text} onMouseUp={click(b.run)}>{b.children}</text>
@@ -299,8 +327,8 @@ export default Plugin.define({
               <Show when={pet().ancestor}><Fact name="Ancestor" value={pet().ancestor + (pet().gift ? `, who passed on ${pet().gift}` : "")} /></Show>
               <Fact name="Ordeals" value={`${pet().ordeals} survived`} />
               <box height={1} />
-              <text wrapMode="word" fg={G.quiet}>{now() && !shown() ? `${now().from.name} is evolving` : due().length ? "It is ready to change." : told() ? `${told().from.name} became ${told().to.name}. ${told().why}` : hint()}</text>
-              <Show when={!now()}><Show when={due().length} fallback={<Show when={told()}><Press run={() => play(told())}>[Replay]</Press></Show>}><box flexDirection="row"><Evolve run={() => play(due()[0])} /></box></Show></Show>
+              <text wrapMode="word" fg={G.quiet}>{now() && !shown() ? changing(now()) : hatches() ? changing(due()[0]) : due().length ? "It is ready to change." : told() ? `${told().from.name} became ${told().to.name}. ${told().why}` : hint()}</text>
+              <Show when={!now()}><Show when={due().length && !hatches()} fallback={<Show when={told()}><Press run={() => play(told())}>[Replay]</Press></Show>}><box flexDirection="row"><Evolve run={() => play(due()[0])} /></box></Show></Show>
             </box>
           </box>
         </scrollbox>

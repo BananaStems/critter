@@ -323,9 +323,9 @@ for l in tor proxy tor-proxy; do
 done
 rm -f "$S/"{,tor/,proxy/,tor-proxy/}{data,state,cache,tmp}/db; project_mode
 # The proxy's login: closed by name too, here with a home folder that lies where the session may read.
-FAKEH="$PR/output/home"; L="$FAKEH/Library/Application Support/critter/proxy-login"; mkdir -p "${L%/*}"; for f in "$L" "$L.new" "$FAKEH/other"; do echo x > "$f"; done
+FAKEH="$PR/output/home"; L="$FAKEH/Library/Application Support/critter/proxy-login"; W="${L%/*}/switches/a-project"; mkdir -p "${W%/*}"; for f in "$L" "$L.new" "$W" "$FAKEH/other"; do echo x > "$f"; done
 for r in sb sbt; do HOME=$FAKEH expect_in $r "read_beside_login $r" allowed cat "$FAKEH/other"
-  for f in "$L" "$L.new"; do   # .new: the launcher saves through it, so a crash can leave it
+  for f in "$L" "$L.new" "$W"; do   # .new: the launcher saves through it, so a crash can leave it. The last: a project's Tor and proxy switches
     HOME=$FAKEH hidden_in $r "read_${f##*/} $r" cat "$f"; HOME=$FAKEH expect_in $r "move_${f##*/} $r" blocked mv "$f" "$PR/output/l"; done; done
 # The project's critter, on each of the four routes, with the rules that agent.sh adds: its folder, and the files 8 and 9 that OpenCode has open.
 C="$FAKEH/Library/Application Support/critter/critters"; mkdir -p "$C"; echo x > "$C/k.live.json"; echo 3 > "$PR/output/eight"
@@ -564,9 +564,9 @@ seen() { rm -f "$PR/output/list"; DO='cd "$P" && ls {,tor/,proxy/,tor-proxy/}{ca
 o=$(seen "$PR"; seen --tor "$PR"; seen --proxy "$PR"; seen --tor --proxy "$PR"; CRITTER_LIST=tor seen "$PR"; CRITTER_LIST=open seen --tor "$PR"; CRITTER_LIST=tor-proxy seen "$PR"; CRITTER_LIST=tor seen --proxy "$PR")
 w=$(for l in "" tor/ proxy/ tor-proxy/ tor/ "" tor-proxy/ tor/; do echo "${l}cache/l ${l}data/l ${l}state/l ${l}tmp/l"; done)
 [ "$o" = "$w" ]; verdict $? each_chat_list_closed_to_the_other
-# Opened without the sandbox, the three private lists, the proxy's login and the critters do not open either. Made-up home.
-FAKEH=$(tmpd) || exit 1; mkdir -p "$FAKEH/Library/Application Support/critter/critters"; echo s > "$FAKEH/Library/Application Support/critter/critters/probe"; echo s | tee "$FAKEH/Library/Application Support/critter/"proxy-login{,.new} >/dev/null
-CRITTER_CRITTERS="" HOME=$FAKEH CRITTER_SANDBOX=off P="$S" DO='ls "$P"/data/l > output/list; ls "$P"/tor/data "$P"/proxy/data "$P"/tor-proxy/data >> output/list 2>/dev/null; cat "$P"/tor/data/l "$P"/proxy/data/l "$P"/tor-proxy/data/l "$HOME/Library/Application Support/critter/proxy-login" "$HOME/Library/Application Support/critter/proxy-login.new" "$HOME/Library/Application Support/critter/critters/probe" /dev/fd/{8,08,9,09} 2>/dev/null >> output/list; for f in tor proxy tor-proxy; do mv "$P/$f" "$P/x"; done 2>/dev/null; echo end >> output/list' ag "$PR"
+# Opened without the sandbox, the three private lists, the proxy's login, the projects' switches and the critters do not open either. Made-up home.
+FAKEH=$(tmpd) || exit 1; mkdir -p "$FAKEH/Library/Application Support/critter/critters"; echo s > "$FAKEH/Library/Application Support/critter/critters/probe"; mkdir "$FAKEH/Library/Application Support/critter/switches"; echo s | tee "$FAKEH/Library/Application Support/critter/"{proxy-login{,.new},switches/probe} >/dev/null
+CRITTER_CRITTERS="" HOME=$FAKEH CRITTER_SANDBOX=off P="$S" DO='ls "$P"/data/l > output/list; ls "$P"/tor/data "$P"/proxy/data "$P"/tor-proxy/data >> output/list 2>/dev/null; cat "$P"/tor/data/l "$P"/proxy/data/l "$P"/tor-proxy/data/l "$HOME/Library/Application Support/critter/proxy-login" "$HOME/Library/Application Support/critter/proxy-login.new" "$HOME/Library/Application Support/critter/critters/probe" "$HOME/Library/Application Support/critter/switches/probe" /dev/fd/{8,08,9,09} 2>/dev/null >> output/list; for f in tor proxy tor-proxy; do mv "$P/$f" "$P/x"; done 2>/dev/null; echo end >> output/list' ag "$PR"
 [ "$(cat "$PR/output/list")" = "$S/data/l
 end" ] && [ ! -e "$S/x" ] && ls "$FAKEH/Library/Application Support/critter/critters/"*.live.json >/dev/null; verdict $? sandbox_off_private_lists_login_and_critters_closed; rm -rf "$FAKEH"
 rm -f "$S/"{,tor/,proxy/,tor-proxy/}{data,state,cache,tmp}/l

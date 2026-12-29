@@ -96,13 +96,16 @@ def pictures():
 def guide():
     for size in (LARGE, SMALL):
         w = open_(f"guide-{size[1]}", lambda w: (raise_(w, "alpha", 3), raise_(w, "beta", 4, waiting=1)), size); w.type(RIGHT)
-        check(w.shows("Met 3 of 17", "Nib, Baby", CAST["Nib"]["text"][:20]), f"guide, {size[1]} columns"); seen, sees = "", []
+        check(w.shows(f"Met 3 of {len(critters.FORMS)}", "Nib, Baby", CAST["Nib"]["text"][:20]), f"guide, {size[1]} columns"); seen, sees = "", []
+        def tells(name):
+            text = w.screen(); flat = re.sub(r"[║\s]+", " ", "\n".join(l[-31:] if size == LARGE else l for l in text.split("\n"))); want = CAST[name]
+            return text, f"{name}, " in flat and want["why"] in flat if name in ("Nib", "Bookworm", "Mapmoth") else "???" in flat and "Rumour: " + want["rumour"] in flat
         for name in critters.FORMS:
-            text = w.screen(); seen += text; flat = re.sub(r"[║\s]+", " ", "\n".join(l[-31:] if size == LARGE else l for l in text.split("\n"))); want = CAST[name]
-            if name in ("Nib", "Bookworm", "Mapmoth"): ok = f"{name}, " in flat and want["why"] in flat
-            else: ok = "???" in flat and "Rumour: " + want["rumour"] in flat
-            if not ok: sees.append(name)
-            w.type(DOWN); w.until("\0", .35)
+            end = time.time() + 2
+            while not (told := tells(name))[1] and time.time() < end: w.until("\0", .03)
+            seen += told[0]
+            if not told[1]: sees.append(name)
+            w.type(DOWN)
         check(sees == [], f"guide: every form's words {sees}"); names = [n for n in critters.FORMS if n in seen]; check(names == ["Nib", "Bookworm", "Mapmoth"], f"guide: no name of a form not met, nor of one that waits to be watched {names}"); check(done(w), "guide: Q goes back")
     w = open_("strange", lambda w: raise_(w, "alpha", 4, waiting=1)); check(w.shows("It is ready to change. Open the project and press Evolve.", "Mapmoth, Adult") and "Omenwing" not in w.screen(), "guide: Life so far does not give it away either"); done(w)
 
@@ -157,7 +160,7 @@ def broken():
         raise_(w, "alpha", 3); raise_(w, "beta", 3, retired=""); k = life.key(w.kit + "/projects/alpha")
         for i, seen in enumerate(({**life.live(k), "mark": "Red"}, {**life.live(k), "events": [{"n": 1}]}, {**life.live(k), "retired": {"ts": "x"}}, {"key": [], "project": {}}, {**life.live(k), "moves": 3})): life.save(f"bad{i}", seen)
         life.save(k, {"name": "Nib", "events": 7})
-    w = open_("damaged", before); check(w.shows("Egg"), "broken: a live file without sense is an Egg"); w.type(RIGHT); check(w.shows("Met 3 of 17"), "broken: the others count"); w.type(RIGHT); check(w.shows("1 critter "), "broken: and live in the Habitat"); check(done(w), "broken: the end")
+    w = open_("damaged", before); check(w.shows("Egg"), "broken: a live file without sense is an Egg"); w.type(RIGHT); check(w.shows(f"Met 3 of {len(critters.FORMS)}"), "broken: the others count"); w.type(RIGHT); check(w.shows("1 critter "), "broken: and live in the Habitat"); check(done(w), "broken: the end")
     w = open_("hostile", lambda w: (raise_(w, "alpha", 1), life.save(life.key(w.kit + "/projects/alpha"), {**life.live(life.key(w.kit + "/projects/alpha")), "events": [{**evolved(1)[0], "job": "a\x1b]0;x\x07\u202eb" + "y" * 300}]}))); check(w.shows("First finished task: a?]0;x??b") and "\u202e" not in w.screen(), "broken: a job's name moves nothing"); done(w)
 
 
@@ -165,12 +168,12 @@ def eight_colours():
     for term in ("xterm", "vt100"):
         for size in (SMALL, LARGE):
             w = Critter(f"plain-{term}-{size[1]}", before=lambda w: (w.env.update(TERM=term), raise_(w, "alpha", 5), raise_(w, "beta", 3, retired="Enduring")), size=size); w.home(); w.type("c"); ok = w.shows("Panoptyr, Myth", CAST["Panoptyr"]["why"]); w.type("\n"); w.until("\0", .4)
-            w.type(RIGHT + DOWN); ok = ok and w.shows("Met 5 of 17", "???", "Rumour: "); w.type(RIGHT); ok = ok and w.shows("1 critter ", "and passed on", " Enduring."); check(ok and "▄" not in w.screen(), f"eight_colours: {term}, {size[1]} columns"); w.type(LEFT * 2 + "r"); check(w.shows("► Enduring"), "the same keys"); w.type("\x1b"); w.shows("Life so far"); w.until("\0", .3); check(done(w), "no exception")
+            w.type(RIGHT + DOWN); ok = ok and w.shows(f"Met 5 of {len(critters.FORMS)}", "???", "Rumour: "); w.type(RIGHT); ok = ok and w.shows("1 critter ", "and passed on", " Enduring."); check(ok and "▄" not in w.screen(), f"eight_colours: {term}, {size[1]} columns"); w.type(LEFT * 2 + "r"); check(w.shows("► Enduring"), "the same keys"); w.type("\x1b"); w.shows("Life so far"); w.until("\0", .3); check(done(w), "no exception")
 
 
 def no_project():
-    w = open_("no-project", lambda w: raise_(w, "beta", 3, retired="", deleted=True), projects=("beta",), key=RIGHT + "c"); check(w.shows("Met 3 of 17") and "Life so far" not in w.screen(), "no_project: the guide first")
-    w.type("r\n" + LEFT * 3); w.until("\0", .4); check("Met 3 of 17" in w.screen() and "Retire" not in w.screen(), "no_project: no R, and no page before it"); w.type(RIGHT); check(w.shows("1 critter "), "no_project: the Habitat"); w.type("r\n"); w.until("\0", .4); check(done(w), "no_project: no exception")
+    w = open_("no-project", lambda w: raise_(w, "beta", 3, retired="", deleted=True), projects=("beta",), key=RIGHT + "c"); check(w.shows(f"Met 3 of {len(critters.FORMS)}") and "Life so far" not in w.screen(), "no_project: the guide first")
+    w.type("r\n" + LEFT * 3); w.until("\0", .4); check(f"Met 3 of {len(critters.FORMS)}" in w.screen() and "Retire" not in w.screen(), "no_project: no R, and no page before it"); w.type(RIGHT); check(w.shows("1 critter "), "no_project: the Habitat"); w.type("r\n"); w.until("\0", .4); check(done(w), "no_project: no exception")
 
 
 def resized():
@@ -180,7 +183,14 @@ def resized():
 def life_page(): life_()
 
 
-tests = {"life": life_page, "small_window": small_window, **{t.__name__: t for t in (pictures, guide, habitat, retire, retire_without_traits, retire_while_open, new_project_hatches, not_opened_yet, broken, eight_colours, no_project, resized)}}
+def hatched():
+    def before(w): k = raise_(w, "alpha", 1); life.save(k, {**life.live(k), "events": [{**evolved(1)[0], "job": ""}]})
+    w = open_("by-prompt", before); check(w.shows("Hatched on your first prompt.") and "First finished task" not in w.screen(), "hatched: a prompt hatched the egg, and the page says so"); done(w)
+    for n, name, says in ((1, "egg", "It is hatching. Open the project and watch."), (2, "nib", "It is ready to change. Open the project and press Evolve.")):
+        w = open_(f"waiting-{name}", lambda w: raise_(w, "alpha", n, waiting=1)); check(w.shows(says), f"hatched: a waiting {name}"); done(w)
+
+
+tests = {"life": life_page, "hatched": hatched, "small_window": small_window, **{t.__name__: t for t in (pictures, guide, habitat, retire, retire_without_traits, retire_while_open, new_project_hatches, not_opened_yet, broken, eight_colours, no_project, resized)}}
 try:
     for name, t in tests.items():
         if not sys.argv[1:] or name in sys.argv[1:]: guard(t)

@@ -124,8 +124,9 @@
 ; The proxy's login, and the new one while the launcher saves it (a crash can leave that). The home folder is hidden anyway; by name in case the kit lies around it.
 (deny file-read* file-write* (literal (string-append (param "HOME") "/Library/Application Support/critter/proxy-login"))
   (literal (string-append (param "HOME") "/Library/Application Support/critter/proxy-login.new")))
-; The project's critter: its folder, by name for the same reason.
-(deny file-read* file-write* (subpath (string-append (param "HOME") "/Library/Application Support/critter/critters")))
+; The project's critter, and which projects open with Tor and the proxy: their folders, by name for the same reason.
+(deny file-read* file-write* (subpath (string-append (param "HOME") "/Library/Application Support/critter/critters"))
+  (subpath (string-append (param "HOME") "/Library/Application Support/critter/switches")))
 ; Of the devices only these, and terminals the session made itself: in those of other windows it could read what the user types there.
 ; /dev/fd/8 and 9 are the two files of the critter that agent.sh hands to OpenCode already open. The sidebar uses their numbers; the AI could only
 ; open them by those names, as OpenCode passes no open file on to the programs it starts.

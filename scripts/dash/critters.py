@@ -36,7 +36,7 @@ def critter(seen, gone=False):
             mix = f"hard work {e['mix']['hard']}%, stamina used {e['mix']['stamina']}%" if "hard" in e["mix"] else ""   # a change from before luck decided has none
             what = "First finished task: " if e["n"] == 1 else "Biggest job: " if e["n"] == 2 else "Ordeal: "
             events.append({"date": date(e["ts"]), "old": drawn(e["from"], mark), "new": drawn(e["to"], mark),
-                           "lines": [CAST[e["to"]]["why"], *["Since the change before: " + mix] * bool(mix), what + (e["job"] or "one that was not finished yet"), *["Trait: " + e["trait"]] * bool(e["trait"])]})
+                           "lines": [CAST[e["to"]]["why"], *["Since the change before: " + mix] * bool(mix), "Hatched on your first prompt." if e["n"] == 1 and not e["job"] else what + (e["job"] or "one that was not finished yet"), *["Trait: " + e["trait"]] * bool(e["trait"])]})
         traits = "Traits: " + ", ".join(seen["traits"]) + "." if seen["traits"] else ""
         family = f"{seen['gift']} comes from {seen['ancestor']}, its ancestor." if seen["gift"] else ""
         story = [("It lived in " if left and not gone else "Its project was deleted: " if gone else "") + seen["project"] + ".", f"{many(seen['age_days'], 'day')} old." + (f" Retired on {date(left['ts'])}" + (f", and passed on {left['gift']}." if left["gift"] else ".") if left else ""),
@@ -93,7 +93,7 @@ class Pages:
     def show_life(self, rows, cols):
         win, me, at, small = self.win, self.me, self.at[0], self.small; events, width = me["events"], 50 if small else cols - 46
         ui.put(win, 3, 2, ui.cut(self.name, width), ui.C(ui.TEXT) | curses.A_BOLD); ui.put(win, 4, 2, ui.cut(me["head"], width), ui.C(ui.QUIET))
-        now = "It is ready to change. Open the project and press Evolve." if me["waiting"] else f"Retired on {me['retired']}. Opening the project brings it back." if me["retired"] else "" if events else "It has not changed yet."
+        now = ("It is hatching. Open the project and watch." if me["form"] == "Egg" else "It is ready to change. Open the project and press Evolve.") if me["waiting"] else f"Retired on {me['retired']}. Opening the project brings it back." if me["retired"] else "" if events else "It has not changed yet."
         write(win, 5, 2, width, [now], 2)
         if small:
             for i, e in enumerate(events):

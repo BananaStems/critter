@@ -175,19 +175,19 @@ def tor_list():
 
 
 def two_projects():
-    """All projects share the two switches: one in b must not leave a's private chat to open on another route than it had."""
+    """Each project has its own two switches: one in b must not leave a's private chat to open on another route than it had."""
     sys.path.insert(0, ROOT + "/scripts"); from dash import state, ui
     ui.page = lambda *a, **k: True; ui.explainer = ui.proxy_page = ui.proxy_login = lambda *a: True  # yes to every page
     def opens(st, project):
         st.selected = st.projects.index(project); env = state.start_command(st, "/k")[1]
         return env["START_TOR"], env["START_PROXY"], env["CRITTER_LIST"]
-    for proxy, inside, last, in_a, in_b in ((False, [("proxy", True)], "tor", ("y", "y", "tor"), ("n", "y", "tor-proxy")), (True, [("tor", False)], "proxy", ("n", "y", "tor-proxy"), ("n", "n", "proxy")),
+    for proxy, inside, last, in_a, in_b in ((False, [("proxy", True)], "tor", ("y", "y", "tor"), ("n", "n", "tor")), (True, [("tor", False)], "proxy", ("n", "y", "tor-proxy"), ("y", "n", "tor-proxy")),
                                             (False, [("proxy", True), ("proxy", False)], "tor", ("y", "n", "tor"), ("n", "n", "tor"))):
-        st = state.State(["a", "b"]); st.tor, st.proxy = True, proxy
+        st = state.State(["a", "b"]); st.nets = dict.fromkeys("ab", state.net_name(True, proxy))
         for what, on in inside: ui.apply_request(None, st, what, on)
         was = opens(st, "a"); check(was == in_a, f"{inside} in a: its chat stays in its list: {was}")
         opens(st, "b"); ui.apply_request(None, st, last, False); a, b = opens(st, "a"), opens(st, "b")
-        check(a == (*in_b[:2], "") and b == in_b, f"then {last} off in b: a opens the list of the new mode {a}, and b's chat stays in its own {b}")
+        check(a == in_a and b == in_b, f"then {last} off in b: a opens as it was {a}, and b's chat stays in its own list {b}")
 
 
 def tor_switch():
@@ -376,7 +376,7 @@ def proxy_login():
     state.save_proxy_login("remove"); state.save_proxy_login("remove")
     check(not os.path.lexists(f) and not state.has_proxy_login(), "remove deletes it")
     st = state.State(["a"]); argv, env = state.start_command(st, "/k")
-    check((st.tor, st.proxy, st.net, env["START_PROXY"], env["START_TOR"]) == (False, False, "open", "n", "n"), "both switches are off when critter opens")
+    check((st.tor, st.proxy, st.net, env["START_PROXY"], env["START_TOR"]) == (False, False, "open", "n", "n"), "both switches are off in a new project")
     check([st.handle_key(k) for k in "xXkK"] == ["proxy", "proxy", "login", "login"] and not st.proxy, "X and K are for the launcher to do")
     nets = []
     for st.tor, st.proxy in ((True, False), (False, True), (True, True)): nets.append((st.net, state.start_command(st, "/k")[1]["START_PROXY"]))
@@ -391,8 +391,47 @@ def proxy_screen():
     check(drawn(SAID[0]), "neither: websites see your own address"); w.type("t"); check(drawn(SAID[1]), "Tor")
     w.type("x"); check(drawn(SAID[3]), "both"); w.type("t"); check(drawn(SAID[2]), "proxy"); w.type("p"); check(w.shows("quits apps"), "performance beside its switch")
     w.type("ps"); check(drawn("Next opening: AI can reach your files.") and re.search(r"Proxy .*OFF", w.screen()), "S turns the proxy off")
-    w.type("q"); w.until(None); w.all = b""; w.start(); check(w.home() and drawn(SAID[0]), "both switches are off when critter opens again"); w.type("q"); w.until(None)
+    w.type("q"); w.until(None); w.all = b""; w.start(); check(w.home() and drawn(SAID[2]), "the proxy is still on when critter opens again, and S is on"); w.type("q"); w.until(None)
     check(not any(x.encode() in w.all for x in SECRETS), "the saved login is never drawn")
+
+
+def kept_switches():
+    """Tor and the proxy stay as they were, project by project, also after critter is closed: a Tor chat must not go on from this Mac's own address."""
+    w = Critter("kept-switches", before=with_login, size=LARGE); saved = os.path.dirname(login_file(w)) + "/switches"
+    def row(name): w.until("\0", .4); return re.search(name + r" .*?(ON|OFF)", w.screen())[1]
+    def again(): w.until(None); w.all = b""; w.start(); w.home()
+    w.home(); w.open(); w.ask("tor on ses_o1"); w.until("Go back"); w.type("\n"); w.opened(True, "chat=ses_o1 list=open"); w.leave(); w.home(); w.type("q"); again()
+    check((row("Tor"), row("Proxy")) == ("ON", "OFF"), "critter opens again: the project still has Tor on"); w.type("\n"); w.until("Go back"); w.type("\n")
+    check(w.opened(True, "chat= list=open"), "and resumes through Tor, in the list its last chat is in"); w.leave(); w.home()
+    w.type("\x1bOC"); check((row("Tor"), row("Proxy")) == ("OFF", "OFF"), "the next project has switches of its own"); w.type("x"); check((row("Tor"), row("Proxy")) == ("OFF", "ON"), "X there")
+    w.type("\x1bOD"); check((row("Tor"), row("Proxy")) == ("ON", "OFF"), "changes nothing in the first"); w.type("q"); again()
+    w.type("\x1bOC"); check(row("Proxy") == "ON", "a switch pressed on the front page is kept too, without opening the project"); w.type("\x1bOD"); row("Tor")
+    w.open(); w.until("Go back"); w.type("\n"); w.opened(True, "chat= list=open"); w.ask("tor off ses_o1"); w.until("Keep Tor on"); w.type("y"); w.opened(False, "chat=ses_o1 list=open")
+    os.close(w.fd); os.waitpid(w.pid, 0); w.all = b""; w.start(); w.home(); check(row("Tor") == "OFF", "a switch in a chat is kept when the window is closed on it")
+    check(sorted(os.listdir(saved)) == ["alpha", "beta"], "one small file for each project"); w.type("q"); w.until(None)
+    for bad in ("tor nonsense", "TOR", "", "\xff" * 9):
+        with open(saved + "/alpha", "w", encoding="latin-1") as f: f.write(bad)
+    w.all = b""; w.start(); w.home(); check((row("Tor"), row("Proxy")) == ("OFF", "OFF"), "a damaged one counts as off, and the screen says so"); w.type("t"); row("Tor")
+    w.type("n"); w.until("New project name"); w.type("gamma\n"); w.until("Folder with"); w.type("\n"); w.home(); check(row("Tor") == "ON", "a new project begins with the switches as they were on the screen"); w.type("q"); w.until(None)
+
+
+def two_windows():
+    """What another window saved shows here within a moment, but a project opens as the screen said when Enter was pressed."""
+    w = Critter("two-windows", size=LARGE); saved = os.path.dirname(login_file(w)) + "/switches"
+    def other(text): os.makedirs(saved, exist_ok=True); open(saved + "/.new", "w").write(text); os.replace(saved + "/.new", saved + "/alpha")   # as the other window does it
+    def row(name): w.until("\0", .8); return re.search(name + r" .*?(ON|OFF)", w.screen())[1]
+    w.home(); check(row("Tor") == "OFF", "two windows: off in both"); other("tor "); check(row("Tor") == "ON", "Tor turned on in the other window shows here")
+    w.type("t"); check(row("Tor") == "OFF" and open(saved + "/alpha").read() == "open ", "T here goes on from there, and is saved"); other("tor "); row("Tor")
+    w.open(); w.until("Go back"); other("open "); time.sleep(.4); w.type("\n"); check(w.opened(True, "chat= list="), "it opens through Tor, as the screen said, though the other window turned it off meanwhile")
+    w.leave(); w.home(); check(row("Tor") == "OFF", "and then shows what the other one saved"); w.type("q"); w.until(None)
+    sys.path.insert(0, ROOT + "/scripts"); from dash import state
+    st, kept = state.State(["two-windows-a"]), state.save_switches; st.recall(st.projects)
+    def full(*a): raise OSError(28, "No space left on device")
+    state.save_switches = full; st.handle_key("t")
+    try: st.save(); told = False
+    except OSError: told = True
+    finally: state.save_switches = kept
+    st.recall(st.projects); st.save(); check(told and st.tor, "a switch that could not be saved stays as it is on the screen, and is said once")
 
 
 def proxy_box():
@@ -652,7 +691,7 @@ def fingerprints():
 
 
 # curses sends only the letters that changed, so these tests look for text on a cleared line or for what happened on disk.
-jobs = [threading.Thread(target=guard, args=(f,)) for f in (switching, widening, loading, tor, tor_switch, tor_list, two_projects, tor_down, old_tor, requests, keep_list, performance, closed_window, tor_ends, making, other_model, folders, updating, changelog, by_hand, proxy, no_sandbox, no_sandbox_left, fingerprints, by_launch, advice, put_back, proxy_login, proxy_screen, proxy_box, proxy_pages, proxy_switch, pasting) if not sys.argv[1:] or f.__name__ in sys.argv[1:]]
+jobs = [threading.Thread(target=guard, args=(f,)) for f in (switching, widening, loading, tor, tor_switch, tor_list, two_projects, tor_down, old_tor, requests, keep_list, performance, closed_window, tor_ends, making, other_model, folders, updating, changelog, by_hand, proxy, no_sandbox, no_sandbox_left, fingerprints, by_launch, advice, put_back, proxy_login, proxy_screen, kept_switches, two_windows, proxy_box, proxy_pages, proxy_switch, pasting) if not sys.argv[1:] or f.__name__ in sys.argv[1:]]
 try:
     for j in jobs: j.start()
     for j in jobs: j.join(60)

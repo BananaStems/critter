@@ -6,7 +6,7 @@ How to hide your IP address from the websites the AI opens, and what each way do
 
 ## Tor
 
-Press **T** in critter, or click Tor in the sidebar of a chat. In a chat, the same chat closes and opens again in the new mode, with anything you had half typed. That takes a few seconds, or up to about a minute if Tor has to start. critter stops Tor again when you close its last window. A Tor that was running already is left alone.
+Press **T** in critter, or click Tor in the sidebar of a chat. Each project keeps its own Tor and proxy switches, also after you close critter. In a chat, the same chat closes and opens again in the new mode, with anything you had half typed. That takes a few seconds, or up to about a minute if Tor has to start. critter stops Tor again when you close its last window. A Tor that was running already is left alone.
 
 **Tor** hides your IP address from the websites the AI opens. It is for authorised testing only. With the [proxy](#proxy) on too, websites see the proxy's address, and UDP skips Tor.
 
@@ -18,7 +18,7 @@ Press **T** in critter, or click Tor in the sidebar of a chat. In a chat, the sa
 - The AI cannot reach programs that were already listening on this Mac when the chat opened, apart from critter's own. One you start later on a new port can be reached, so do not start a proxy or VPN tool while a Tor chat is open.
 - critter's own check for updates does not go through Tor, and neither does anything outside the chat.
 - The AI still sees what was said in the chat before, and could pass it on to a website. For anything sensitive, start a new chat in Tor mode.
-- Chats started in Tor mode are kept apart from other chats. A chat you switched stays in the list it began in, and the project keeps using that list until you close critter, press T or X, or switch Tor or the proxy in another project.
+- Chats started in Tor mode are kept apart from other chats. A chat you switched stays in the list it began in, and the project keeps using that list until you press T or X on the front page.
 
 Turning Tor off asks you first, in critter's own window where the AI cannot answer. The Tor switch in a chat needs a window of at least 80 x 24 characters when critter opens.
 
@@ -41,7 +41,7 @@ With Tor on as well, web traffic goes through Tor first and then to the proxy.
 - Your proxy's user name, password and the names of the sites travel to the proxy unencrypted. What is on an `https` page stays encrypted. With Tor on, whoever runs the last computer in Tor's chain could use your proxy in your name, but does not learn your IP address.
 - The proxy company can see which sites are visited, knows who paid, and may keep records.
 - The AI still sees what was said in the chat before. For anything sensitive, start a new chat.
-- A normal chat that you switched to the proxy is back in the normal list after you close critter, press T or X, or switch Tor or the proxy in another project. With both off, it goes on with your own IP address.
+- A normal chat that you switched to the proxy is back in the normal list after you press T or X. With both off, it goes on with your own IP address.
 - The AI cannot reach programs that were already listening on this Mac when the chat opened, apart from critter's own. One you start later on a new port can be reached, so do not start a proxy or VPN tool while the chat is open.
 - An AI [without the sandbox](sandbox.md#opening-without-the-sandbox) could get at the saved login. critter does not open a chat without it while the proxy is on.
 - critter's own check for updates does not go through the proxy, and neither does anything outside the chat.
@@ -52,7 +52,7 @@ With Tor on as well, web traffic goes through Tor first and then to the proxy.
 - Websites open on ports 80, 443, 8080 and 8443 only (the number after the address). Other connections are refused, `git` over SSH among them.
 - Do not use it for port scanning or security testing: proxy companies may forbid that without written permission. The AI is told not to, and its security testing skills are hidden.
 - Switching inside a chat asks for **Y** in critter's window first (turning Tor on does not). The same chat closes and opens again, which needs a window of at least 80 x 24 characters when critter opens.
-- There is a list of chats for each of the four combinations of Tor and the proxy. The AI in one cannot read the others. Both switches are off when critter opens.
+- There is a list of chats for each of the four combinations of Tor and the proxy. The AI in one cannot read the others. Both switches are off in a project until you turn them on. A new project begins with them as they are on the screen when you make it, and one that you rename begins with both off.
 
 ### UDP
 

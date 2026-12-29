@@ -1,5 +1,5 @@
 """critter's panels and the way back to the launcher, in the real OpenCode. Usage: python3 tests/opencode-panels.test.py"""
-import html, http.server, io, json, os, re, threading
+import glob, html, http.server, io, json, os, re, sqlite3, threading, time
 
 from opencode_screen import INK, READY, T, Model, OpenCode, check, critter, moves, request, run
 
@@ -24,9 +24,9 @@ class Connector(Model):
 
 
 class Asks(Model):
-    """The AI asks a question."""
+    """The AI asks a question, and goes on once it has the answer."""
     def answer(self, said, sums, tools, out):
-        if not tools: return super().answer(said, sums, tools, out)
+        if not tools or not said: return super().answer(said, sums, tools, out)
         ask = {"questions": [{"question": "Which colour?", "header": "Colour", "options": [{"label": "Red", "description": "Like a barn"}]}]}
         out({"tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": {"name": "question", "arguments": json.dumps(ask)}}]}); out({}, "tool_calls")
 
@@ -151,7 +151,7 @@ def name():
 def animal():
     """The critter in its tank."""
     env = {"CRITTER_NET": "tor", "AGENT_PERF": "1"}
-    o = OpenCode("animal", goal="- Launch the site by February.", live=critter("Egg", stage=0), **env)
+    o = OpenCode("animal", goal="- Launch the site by February.", live=critter("Nib"), **env)
     o.until(READY); o.type("work"); seen = []
     def note(s):
         now = next((w for w in ("THINKING", "DOING", "IDLE") if f" {w} " in s), None)
@@ -160,8 +160,8 @@ def animal():
     check(o.until(note, 15) and seen.index("THINKING") < seen.index("DOING"), f"the critter goes from thinking to doing to idle {seen}")
     check(o.until("Launch the site by February.") and "not the goal" not in o.screen(), "the goal comes from the project's brain, that section only")
     def art(): return [pen for r, p in zip(o.cells, o.pens) for ch, pen in zip(r[98:], p[98:]) if ch == "▄"]
-    check(len(art()) == 35 * 14 and all(pen[1] for pen in art()), "an egg's tank is 14 lines, its half blocks underlined, so no thin lines show through")
-    check(o.until("74%") and re.search("║ Egg +║", o.screen()) and "CONTEXT" not in o.screen(), "below it stand its name and the stamina, and there is no context box")
+    check(len(art()) == 35 * 14 and all(pen[1] for pen in art()), "a Baby's tank is 14 lines, its half blocks underlined, so no thin lines show through")
+    check(o.until("74%") and re.search("║ Nib, Baby +║", o.screen()) and "CONTEXT" not in o.screen(), "below it stand its name and the stamina, and there is no context box")
     o.live(critter("Panoptyr")); check(o.until("Panoptyr, Myth", 4) and o.until(lambda s: len(art()) == 35 * 21, 2), f"a Myth shows in full detail in a tank of 21 lines, and it follows the file {len(art())}")
     open(o.files[1], "r+").write("{half"); o.until(lambda s: False, 1.5); check("Panoptyr, Myth" in o.screen(), "a file that is just being written changes nothing")
     check(re.search(r"Tor +ON", o.screen()) and re.search(r"Performance +ON", o.screen()), "Tor and performance show as on")
@@ -202,16 +202,83 @@ def life(o): o.click("► LIFE"); return o.until("esc close", 5)
 
 def evolves():
     """It waits for the button, and then everything happens in the sidebar."""
-    o = OpenCode("evolves", live=critter("Egg")); o.until(READY); o.type("hello"); o.until("74%"); o.type("half a thought", enter=False)
-    check(" Evolve " not in o.screen(), "no button without a reason"); o.live(critter("Nib", moves=moves("Egg", "Nib")))
-    check(o.until(lambda s: re.search("║ Egg +Evolve +║", s), 5) and not glows(o, 5, 40) and "Nib" not in o.screen() + o.raw and o.seen() == "0", "it can evolve: a button stands beside its name, nothing plays by itself, and nothing tells into what")
+    o = OpenCode("evolves", live=critter("Nib")); o.until(READY); o.type("hello"); o.until("74%"); o.type("half a thought", enter=False)
+    check(" Evolve " not in o.screen(), "no button without a reason"); o.live(critter("Periscrawl", moves=moves("Nib", "Periscrawl")))
+    check(o.until(lambda s: re.search("║ Nib, Baby +Evolve +║", s), 5) and not glows(o, 5, 40) and "Periscrawl" not in o.screen() + o.raw and o.seen() == "0", "it can evolve: a button stands beside its name, nothing plays by itself, and nothing tells into what")
     y = o.at(" Evolve ")[1]; check(o.pens[y][o.screen().split("\n")[y].index(" Evolve ") + 1][0] == TEXT, "the button has the bright colour")
-    o.click(" Evolve "); check(o.until("Egg is evolving", 2) and o.until(" EVOLVING ", 1) and glows(o, 6, 60) and " Evolve " not in o.screen() and "esc close" not in o.screen() and o.seen() == "0", "a click plays it in the sidebar, and opens no page")
-    check(o.until("It became Nib!", 8) and o.seen() == "1" and "half a thought" in o.screen(), f"then it says what it became, descriptor 8 has its number, and half-typed text stays {o.seen()!r}")
-    check(o.until(lambda s: re.search("║ Nib, Baby +║", s) and " IDLE " in s, 6), "and its name is there")
-    check(life(o) and "Egg became Nib." in o.screen(), "the page tells what happened")
-    o.click("[Replay]"); check(o.until("Egg is evolving", 3) and "[Replay]" not in o.screen() and o.until("Egg became Nib.", 12) and o.until("[Replay]", 5) and o.seen() == "1", "and plays it again, large")
+    o.click(" Evolve "); check(o.until("Nib is evolving", 2) and o.until(" EVOLVING ", 1) and glows(o, 6, 60) and " Evolve " not in o.screen() and "esc close" not in o.screen() and o.seen() == "0", "a click plays it in the sidebar, and opens no page")
+    check(o.until("It became Periscrawl!", 8) and o.seen() == "2" and "half a thought" in o.screen(), f"then it says what it became, descriptor 8 has its number, and half-typed text stays {o.seen()!r}")
+    check(o.until(lambda s: re.search("║ Periscrawl, Teen +║", s) and " IDLE " in s, 6), "and its name is there")
+    check(life(o) and "Nib became Periscrawl." in o.screen(), "the page tells what happened")
+    o.click("[Replay]"); check(o.until("Nib is evolving", 3) and "[Replay]" not in o.screen() and o.until("Nib became Periscrawl.", 12) and o.until("[Replay]", 5) and o.seen() == "2", "and plays it again, large")
     os.write(o.fd, b"\x1b"); check(o.until(lambda s: "esc close" not in s, 3), "esc closes the page"); o.close()
+
+
+def under(o):
+    """The rows below the critter's tank: its name, and what stands there."""
+    rows = side(o); end = boxes(o)[0][2]; return [re.sub(" +", " ", r.strip(" ║")) for r in rows[max(y for y in range(end) if "▄" in rows[y]) + 1:end]]
+
+
+MOVING = ["Egg", "Something is moving in there.", ""]
+
+
+def hatches():
+    """The first prompt hatches the egg, and nobody has to press a button."""
+    o = OpenCode("hatches", live=critter("Egg")); o.until(READY); o.type("!true")  # a chat, and no prompt in it
+    check(o.until("║ your critter", 5) and under(o) == ["Egg", "Send your first prompt to hatch", "your critter"] and " IDLE " in o.screen(), f"an egg asks for the first prompt, in place of its stamina {under(o)}")
+    buttons = []; o.each = lambda s: buttons.append(" Evolve " in s)
+    o.type("slow", enter=False); o.until(lambda s: False, .4); began = time.time(); os.write(o.fd, b"\r")
+    check(o.until(" HATCHING ", 1), f"it begins to hatch within a second of the Enter key: {time.time() - began:.2f}"); began = time.time()
+    check(o.until(lambda s: under(o) == MOVING, 1), f"and the text goes {under(o)}")
+    o.until(lambda s: False, 1); o.live(critter("Nib", moves=moves("Egg", "Nib")))
+    check(o.until("Egg is hatching", 8) and time.time() - began > 3 and " HATCHING " in o.screen() and o.seen() == "0", f"it cracks for 4 seconds before it hatches: {time.time() - began:.1f}")
+    check(glows(o, 6, 60) and o.until("It became Nib!", 8) and " HATCHING " in o.screen() and o.seen() == "1", "it hatches by itself, and descriptor 8 has its number")
+    check(o.until("║ Nib, Baby", 6) and o.until(" THINKING ", 1) and under(o) == ["Nib, Baby", "Stamina 100%"], f"then its name and its stamina are there, while the AI still replies {under(o)}")
+    check(life(o) and "Egg became Nib." in o.screen(), "the page tells it"); o.click("[Replay]")
+    check(o.until("Egg is hatching", 3) and o.until("Egg became Nib.", 12) and buttons and not any(buttons), "and plays it again in the same words; there never was a button"); o.close()
+
+
+def starter():
+    """A starter of another line than Loam's hatches and evolves like Nib."""
+    o = OpenCode("starter", live=critter("Egg")); o.until(READY); o.type("hello"); o.until("74%"); o.live(critter("Peepsqueak", moves=moves("Egg", "Peepsqueak")))
+    check(o.until("It became Peepsqueak!", 20), "a Peepsqueak hatches")
+    o.live(critter("Flapjacket", moves=moves("Peepsqueak", "Flapjacket")))
+    check(o.until(lambda s: re.search("║ Peepsqueak, Baby +Evolve +║", s), 8), "its name and the Evolve button stand on one row"); o.close()
+
+
+def hatches_later():
+    """The keeper takes its time."""
+    o = OpenCode("later", live=critter("Egg")); o.until(READY); o.type("hello"); o.until(" HATCHING ", 2); began = time.time()
+    check(o.until(" IDLE ", 33) and time.time() - began > 29 and under(o) == MOVING, f"without an answer the egg calms down after 30 seconds: {time.time() - began:.1f}")
+    o.live(critter("Nib", moves=moves("Egg", "Nib"))); came = o.until(" HATCHING ", 3); began = time.time()
+    check(came and o.until("Egg is hatching", 8) and time.time() - began > 3, f"and still hatches when it comes, after 4 seconds of new cracks: {time.time() - began:.1f}"); o.close()
+    o = OpenCode("later", CRITTER_UI="1", CRITTER_STILL="1", live=critter("Nib", moves=moves("Egg", "Nib"))); check(o.until(" HATCHING ") and o.seen() == "0", "one that was cut off in the middle begins again with the next start"); began = time.time()
+    bright = []; o.each = lambda s: bright.append(tank(o) > 90)
+    came = o.until("║ Nib, Baby", 8); took = time.time() - began
+    check(came and took > 3 and o.seen() == "1" and not o.until(lambda s: any(bright), 1), f"and with less motion the Baby simply appears, after the cracks: {took:.1f}"); o.close()
+
+
+def hatches_still():
+    """With less motion the cracks do not grow."""
+    o = OpenCode("hatches-still", CRITTER_UI="1", CRITTER_STILL="1", live=critter("Egg")); o.until("║ your critter"); o.until(lambda s: False, 1)
+    dark = lambda: sum(bool(c) and max(c) < 24 for r, q in zip(o.cells, o.pens) for ch, p in zip(r[o.cols - WIDE:], q[o.cols - WIDE:]) if ch == "▄" for c in (p[0], p[2]))
+    calm = dark(); o.type("hello"); o.until(" HATCHING "); o.until(lambda s: False, .5); first = dark(); o.until(lambda s: False, 2.5)
+    check(0 < calm and calm + 5 < first == dark() and " HATCHING " in o.screen(), f"with less motion the egg has all its cracks at once: {calm}, {first}, {dark()} dark"); o.close()
+
+
+def hatches_asked():
+    """The AI waits for an answer, which goes first."""
+    o = OpenCode("hatches-asked", server=Asks, live=critter("Egg")); o.until(READY); o.type("hello"); o.until("Which colour?"); o.live(critter("Nib", moves=moves("Egg", "Nib")))
+    check(not o.until("Egg is hatching", 7) and " NEEDS YOU " in o.screen() and under(o) == MOVING and o.seen() == "0", f"while a question is open the egg waits {under(o)}")
+    check(life(o) and "Egg is hatching" in o.screen() and " Evolve " not in o.screen(), "its page says so, and has no button"); os.write(o.fd, b"\x1b"); o.until(lambda s: "esc close" not in s, 3)
+    os.write(o.fd, b"\r"); check(o.until(" HATCHING ", 5) and o.until("║ Nib, Baby", 20) and o.seen() == "1", "after the answer it hatches"); o.close()
+
+
+def old_prompt():
+    """A new egg in a chat that is older."""
+    o = OpenCode("old-prompt", live=critter("Nib")); o.until(READY); o.type("hello"); o.until("74%"); o.live(critter("Egg", laid=time.time()))
+    check(o.until("║ Egg ", 4) and under(o) == ["Egg", "Send a prompt to hatch your", "critter"] and not o.until(" HATCHING ", 2), f"a prompt from before the egg does not hatch it {under(o)}")
+    o.type("hello"); check(o.until(" HATCHING ", 1) and under(o) == MOVING, "the next one does"); o.close()
 
 
 def waits():
@@ -306,6 +373,69 @@ def small():
     check(o.until("Reply number one."), "a project opens at its last chat")
     o.until("◄"); o.ctrl_x("p")
     check(o.until(None, 5) and o.code == 0, "ctrl+x p leaves"); o.close()
+
+
+class Bodies(Model):
+    """Keeps each request for a reply as it was sent."""
+    def answer(self, said, sums, tools, out):
+        if tools: self.server.got.append(self.body)
+        super().answer(said, sums, tools, out)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"])); self.rfile = io.BytesIO(body); self.body = json.loads(body); super().do_POST()
+
+
+def chats_of(name):
+    """How many chats this run of OpenCode has in its database."""
+    dbs = (sqlite3.connect(f) for f in glob.glob(f"{T}/{name}/d/**/*.db", recursive=True))
+    return sum(d.execute("select count(*) from session_v2").fetchone()[0] for d in dbs if d.execute("select 1 from sqlite_master where name = 'session_v2'").fetchone())
+
+
+def first_page():
+    """A project with a critter and no chats opens in an empty chat, as the sidebar is in a chat only."""
+    ui, egg = {"CRITTER_UI": "1"}, critter("Egg")
+    o = OpenCode("first", server=Bodies, live=egg, **ui); o.model.got = []
+    check(o.until("║ your critter") and under(o) == ["Egg", "Send your first prompt to hatch", "your critter"], f"a new project opens with its egg and what to do, without a key pressed {under(o)}")
+    o.type("hello"); check(o.until("Reply number one.") and "Switched" not in o.screen(), "the first prompt goes to that chat, with no line about a switched agent or model")
+    check(o.model.got and "reasoning_effort" not in o.model.got[0], "and names no thinking level, so that the server's own counts"); o.close()
+    for _ in range(3):
+        o = OpenCode("first-again", live=egg, **ui); o.until("║ Egg"); o.close()
+    check(chats_of("first-again") == 1, f"opened again without a prompt it is the same empty chat {chats_of('first-again')}")
+    o = OpenCode("first-gone", live=egg, CRITTER_CHAT="ses_doesnotexist", **ui)
+    check(o.until("║ Egg") and chats_of("first-gone") == 1, "a chat asked for that is gone: without any other the egg shows"); o.close()
+    o = OpenCode("first-older", live=egg, CRITTER_CHAT="new", **ui); o.until(READY); o.until(lambda s: False, 1.5)
+    check("Ask anything" in o.screen() and chats_of("first-older") == 0, "CRITTER_CHAT=new stays on the start screen, with a critter too")
+    o.type("older"); o.until("Reply number one."); o.close()
+    o = OpenCode("first-older", live=egg, CRITTER_CHAT="ses_doesnotexist", **ui)
+    check(o.until("┃  older") and chats_of("first-older") == 1, "a chat asked for that is gone: the last chat opens"); o.close()
+    o = OpenCode("first-none", **ui); o.until(READY); o.until(lambda s: False, 1.5)
+    check("Ask anything" in o.screen() and chats_of("first-none") == 0, "without a critter a new project stays on the start screen"); o.close()
+    stash = f"{T}/first-stash/s/opencode/prompt-stash.jsonl"; os.makedirs(os.path.dirname(stash))
+    os.makedirs(f"{T}/first-stash/projects/client-site/brain")
+    prompt = {"text": "only half typed", "files": [], "agents": [], "skills": [], "pasted": [], "mode": "normal"}
+    open(stash, "w").write(json.dumps({"prompt": prompt, "timestamp": int(time.time() * 1000)}) + "\n")
+    o = OpenCode("first-stash", live=egg, **ui)
+    check(o.until(lambda s: "║ Egg" in s and "only half typed" in s), "a half-typed message is put back in the empty chat too"); o.close()
+    o = OpenCode("first-fast", live=egg, **ui); o.until(READY); o.type("hello")
+    check(o.until("Reply number one.") and o.until("║ Egg") and "┃  hello" in o.screen() and chats_of("first-fast") == 1, "typed at once, the prompt is sent in the one chat and its reply shows"); o.close()
+    o = OpenCode("first-half", live=egg, **ui); o.until(READY); o.type("typedatonce", enter=False); o.until(lambda s: False, 3)
+    check("typedatonce" in o.box()[0], "typed at once and not sent, the text stays in the message box"); o.close()
+
+
+def first_slow():
+    """Typed while the empty chat is being made. To force that order, this run's copy of the plugin waits once the chat is there."""
+    home = f"{T}/first-slow"; os.makedirs(home + "/s/opencode"); os.makedirs(home + "/projects/client-site/brain")
+    stash, prompt = home + "/s/opencode/prompt-stash.jsonl", {"text": "stashed before", "files": [], "agents": [], "skills": [], "pasted": [], "mode": "normal"}
+    open(stash, "w").write(json.dumps({"prompt": prompt, "timestamp": int(time.time() * 1000)}) + "\n")
+    o = OpenCode("first-slow", live=critter("Egg"), CRITTER_UI="1")
+    f, made = home + "/cfg/plugins/critter-status/tui.tsx", "model: { providerID, id } })\n"  # OpenCode has not read it yet
+    src = open(f).read(); assert made in src
+    open(f, "w").write(src.replace(made, made + "await new Promise((r) => setTimeout(r, 3000))\n"))
+    o.until(READY); check(o.until(lambda s: chats_of("first-slow") == 1 and "Ask anything" in s and "Stand-in" in o.box()[1]), "the empty chat is made while the start page still shows")
+    o.type("typedatonce", enter=False)
+    check(o.until(lambda s: chats_of("first-slow") == 0), "typed before it opens: it is removed, so that it is not the newest one next time")
+    o.until(lambda s: False, 1.5)
+    check("typedatonce" in o.box()[0] and "stashedbefore" not in o.box()[0] and "stashed before" in open(stash).read(), "what was typed stays, and the stashed message stays in the stash"); o.close()
 
 
 def fresh():
@@ -528,4 +658,4 @@ def no_switches():
     check(o.until("Tor was not switched", 3) and not o.until(None, 1), "a request that cannot be written is said, and OpenCode stays open"); o.close()
 
 
-run(sidebar, brain, panel_order, nothing_cut_off, name, animal, tired, less_motion, evolves, waits, companion, context, context_small, goal, small, fresh, running, running_small, dead, routes, switches, switches_small, chats, half_typed, running_switch, dragged, question, again, no_switches, unsandboxed, unsandboxed_small)
+run(sidebar, brain, panel_order, nothing_cut_off, name, animal, tired, less_motion, evolves, hatches, starter, hatches_later, hatches_still, hatches_asked, old_prompt, waits, companion, context, context_small, goal, small, fresh, running, running_small, dead, routes, switches, switches_small, chats, half_typed, running_switch, dragged, question, again, first_page, first_slow, no_switches, unsandboxed, unsandboxed_small)

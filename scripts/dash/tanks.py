@@ -45,14 +45,14 @@ def framed(rows, w):
 def tank(mini, seed, t, chosen, resting, sign="", w=22, since=99):
     """18 rows of w (22 or 17) letters. since: pictures since it was chosen, for its hop."""
     egg, rest, t = mini == EGG, resting and not chosen, t + seed * 13
-    room, high, up = w - 2 - len(mini[0]), 16 - len(mini) - bool(sign), 0
+    room, high, up = w - 2 - len(mini[0]), max(0, 16 - len(mini) - bool(sign)), 0
     x, rows = room // 2, scene(w, 18, seed)
     if egg: x += {0: -1, 1: 1}.get(t % 24, 0)
     elif not rest and room > 1:
         x = t // 3 % (2 * room)
         if x >= room: x, mini = 2 * room - x, [row[::-1] for row in mini]
     if chosen and since < len(HOP): up = min(high, HOP[since])
-    if not egg and t % (16 if rest else 8) > (7 if rest else 3):  # breathing out: one row less
+    if not egg and (t % (16 if rest else 8) > (7 if rest else 3) or sign and len(mini) > 15):  # breathing out: one row less. A tall one holds it, clear of its sign
         cut = round(len(mini) * .7); mini = mini[:cut] + mini[cut + 1:]
     if chosen: framed(rows, w)
     rows = laid(rows, mini, 17 - up - len(mini), 1 + x)
@@ -80,7 +80,7 @@ def portrait(name, art, t, w=38, h=36):
     if t % 30 == 26:
         for x, y, wide, high, *fill in cast.CAST[name]["eyes"]:
             lid = "b" if fill == ["c"] else "c"
-            for j in range(high): art[y + j][x:x + wide] = (lid if j == high // 2 else (fill or ["a"])[0]) * wide
+            for j in range(high): art[y + j][x:x + wide] = (lid if j == high // 2 and fill != ["."] else (fill or ["a"])[0]) * wide
     full = [j for j, row in enumerate(art) if set(row) != {"."}]
     left = min(i for row in art for i, c in enumerate(row) if c != "."); right = max(i for row in art for i, c in enumerate(row) if c != ".")
     art = [row[left:right + 1] for row in art[full[0]:full[-1] + 1]]

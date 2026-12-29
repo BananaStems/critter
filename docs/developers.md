@@ -13,7 +13,7 @@ Where things are, and how to run the tests.
 | `scripts/start.sh`, `scripts/serve.sh` | Start a project, start the model |
 | `scripts/agent.sh`, `scripts/agent.sb`, `scripts/agent-tor.sb` | Start OpenCode in its sandbox, and the sandbox's rules |
 | `scripts/opencode/plugins/critter-status/` | The sidebar: the critter, the goal, the status list, methhead mode |
-| `scripts/critters/` | The critters: their drawings and texts (`cast.json`), how work is scored, and their diary. The AI cannot read this folder |
+| `scripts/critters/` | The critters: their drawings and texts (`cast.json`, and `secrets.txt`, packed so that nobody reads it by accident), how work is scored, and their diary. The AI cannot read this folder |
 | `scripts/brain-search/` | The AI's search of notes and chats |
 | `scripts/brain-check.sh`, `scripts/brain-fit.sh`, `scripts/hooks/` | Keep `INDEX.md` short when the AI saves its notes |
 | `scripts/tor-browser`, `scripts/browser-filter.py`, `scripts/browser-proxy.sb`, `scripts/trackers/` | The AI's browser and its filter |

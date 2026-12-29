@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-import itertools, os, sys
+import itertools, os, re, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "critters"))
-from cast import CAST, MARKS, look, form
+from cast import CAST, LINES, MARKS, SECRETS, look, form
 
-HEIGHTS = [(13, 13), (13, 13), (18, 20), (22, 27), (29, 30), (32, 33)]
+HEIGHTS = [(13, 13), (13, 17), (18, 22), (22, 27), (29, 30), (32, 33)]
 GROWN = [n for n in CAST if n != "Egg"]
 STAGE = lambda s: [n for n in CAST if CAST[n]["stage"] == s]
 HABITS = ("Scout", "Maker", "Keeper")
 
 def complete():
-    assert len(CAST) == 18 and len(GROWN) == 17
+    assert len(CAST) == 146 and len(GROWN) == 145
     for n, c in CAST.items():
         assert len(c["art"]) == 44 and all(len(r) == 44 and set(r) <= set(".abcw") for r in c["art"]), n
         assert all(len(e) >= 4 for e in c["eyes"]), n
         if n != "Egg": assert c["text"] and c["why"] and c["rumour"], n
+        assert not any(re.search(r"\([lrtb]\)", c.get(k, "")) for k in ("text", "why", "rumour")), n   # a column of the roster, out of place
+    assert not {"Tuskmaster", "Oaktopus", "Voltergeist"} & set(CAST) and [(CAST[n]["stage"], CAST[n]["line"]) for n in ("Tusktonic", "Eightcorn", "Ampparition")] == [(3, "Frost"), (5, "Thorn"), (5, "Static")]
 
 def heights():
     for n, c in CAST.items():
@@ -49,13 +51,14 @@ def closed():
     assert not bad, bad[:20]
 
 def every_route():
-    seen = {form([])}
-    assert form([]) == "Nib"
-    for k in range(1, 5):
-        for p in itertools.product(HABITS, repeat=k):
-            n = form(list(p)); seen.add(n)
-            assert CAST[n]["stage"] == k + 1, (p, n)
-    assert seen == set(GROWN)
+    seen = set()
+    for line in LINES:
+        for k in range(5):
+            for p in itertools.product(HABITS, repeat=k):
+                for outlasted in (False, True):
+                    n = form(list(p), line, outlasted); seen.add(n)
+                    assert (CAST[n]["stage"], CAST[n]["line"]) == (k + 1, "" if k == 4 and outlasted else line), (line, p, n)
+    assert form([]) == "Nib" and seen == set(GROWN) - set(SECRETS) and len(SECRETS) == 6
 
 def order_free():
     assert form(["Scout", "Maker"]) == form(["Maker", "Scout"]) == "Pathwright"

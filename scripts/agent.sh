@@ -260,13 +260,14 @@ if [ "$PROJECT" = 1 ]; then
 fi
 if [ "$OFF" = 1 ]; then
   # Restricts nothing real: the mark lets stop-leftovers find the session, and the skill folders stay closed because OpenCode would load them.
-  # The private chat lists, the proxy's login and the critters stay closed to an ordinary read; a program without a sandbox can still find a way round that.
+  # The private chat lists, the proxy's login, the projects' Tor and proxy switches and the critters stay closed to an ordinary read; a program without a sandbox can still find a way round that.
   # The sandbox checks resolved paths: with ~/.claude or ~/.agents a symlink, the rules on HOME miss the folder.
   sandbox-exec -D MARK="$MARK" -D HOME="$HOME" -D LISTS="$PROJ/.sessions" -D CRITTERS="$(cd "$CRITTERS" 2>/dev/null && pwd -P || echo "$CRITTERS")" -D C="$(cd "$HOME/.claude/skills" 2>/dev/null && pwd -P || echo /nonexistent)" \
     -D A="$(cd "$HOME/.agents/skills" 2>/dev/null && pwd -P || echo /nonexistent)" -p '(version 1)(allow default)
     (deny mach-lookup (global-name (param "MARK")))
     (deny file-read* file-write* (literal (string-append (param "HOME") "/Library/Application Support/critter/proxy-login"))
       (literal (string-append (param "HOME") "/Library/Application Support/critter/proxy-login.new"))
+      (subpath (string-append (param "HOME") "/Library/Application Support/critter/switches"))
       (subpath (param "CRITTERS")) (require-all (regex #"^/dev/fd/") (require-not (regex #"^/dev/fd/([0-7]|[1-9][0-9][0-9]?[0-9]?)$")))
       (subpath (string-append (param "LISTS") "/tor")) (subpath (string-append (param "LISTS") "/proxy")) (subpath (string-append (param "LISTS") "/tor-proxy")))
     (deny file-read* (subpath (string-append (param "HOME") "/.claude/skills")) (subpath (string-append (param "HOME") "/.agents/skills")) (subpath (param "C")) (subpath (param "A")))' \

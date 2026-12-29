@@ -2,6 +2,11 @@
 
 Newest first. The top version is the one people are offered when they open critter.
 
+## 1.4 - 29/12/2026
+- A new project opens with its egg beside an empty chat. Send your first prompt, and the egg hatches while the AI works on it.
+- An egg can hatch into eight different starters, and each grows in its own way. There are now 145 critters to find, up from 17. Critters and eggs you already have stay in the line they began in.
+- Each project keeps its own Tor and proxy switches, also after you close critter. Before, both were off each time critter opened, and a project left in Tor opened with your own IP address.
+
 ## 1.3 - 29/12/2026
 - critter now installs on Macs with 16 GB of memory or more. Before, it needed 32 GB.
 - The installer looks at your Mac's memory and downloads the AI model that fits: 6 GB for a Mac with 16 or 18 GB, 25 GB for one with 24 GB, and the same 31 GB model as before from 32 GB.

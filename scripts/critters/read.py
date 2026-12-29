@@ -142,18 +142,29 @@ def chats(project, since, room):
     return sorted(found.values())
 
 
+def prompted(project, since, until):
+    """When the oldest prompt created from `since` to `until` (ms) was sent, in seconds, or None. Those of the AI's helpers are left out. No text leaves the store."""
+    project, found = os.path.realpath(project), []
+    for store in STORES:
+        with _opened(project, store, "session_message", "session_v2") as db:
+            if db: found += db.execute("""SELECT min(time_created) FROM session_message WHERE type = 'user' AND typeof(time_created) IN ('integer', 'real') AND time_created BETWEEN ? AND ?
+                    AND session_id IN (SELECT id FROM session_v2 WHERE parent_id IS NULL)""", (since, until)).fetchone()
+    return min((ms / 1000 for ms in found if ms is not None), default=None)
+
+
 def about(project):
-    """What the launcher shows of a project: its goal, the number of chats, and when it was last used. "", 0 and None for what cannot be read.
+    """What the launcher shows of a project: its goal, the number of chats with a prompt in them, and when one was last used. "", 0 and None for what cannot be read.
     Chats through Tor or the proxy stay out of it."""
     project, goal, chats, opened = os.path.realpath(project), "", 0, None
     try: goal = _goal(project)
     except (Refused, OSError): pass
     try:
-        with _opened(project, STORES[0], "session_v2") as db:
+        with _opened(project, STORES[0], "session_v2", "session_message") as db:
             if db:
                 end = time.monotonic() + .7   # the AI can make the list as long as it likes
-                db.set_progress_handler(lambda: time.monotonic() > end, 10000)
-                n, last = db.execute("SELECT count(*), max(time_updated) FROM session_v2 WHERE parent_id IS NULL AND time_archived IS NULL").fetchone()
+                db.set_progress_handler(lambda: time.monotonic() > end, 100)   # often: one step over a huge row takes milliseconds
+                n, last = db.execute("SELECT count(*), max(time_updated) FROM session_v2 WHERE parent_id IS NULL AND time_archived IS NULL"
+                                     " AND EXISTS (SELECT 1 FROM session_message WHERE session_id = session_v2.id AND type = 'user')").fetchone()
                 chats, opened = n, last / 1000 if isinstance(last, (int, float)) and 0 < last < 1e14 else None
     except (Refused, OSError): pass
     return {"goal": goal, "chats": chats, "opened": opened}

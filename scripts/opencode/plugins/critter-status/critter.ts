@@ -8,7 +8,8 @@ export const lines = (stage: number, free: number) => Math.max(LEAST[stage], Mat
 export const FPS = 12
 export type State = "waiting" | "stuck" | "Scout" | "Maker" | "Keeper" | "thinking" | "sleep" | "idle"
 /** ready: it can evolve. special: the trick that only this critter has. happy, eat and special are over after a while. */
-export type Move = State | "ready" | "special" | "happy" | "eat"
+export type Move = State | "ready" | "hatching" | "special" | "happy" | "eat"
+export const HATCH = 4 // seconds until the egg has all its cracks
 /** A form as the live file has it. eyes: x, y, width, height and the colour of the lid of each. */
 export type Critter = { name: string; art: string[]; eyes: any[][]; stage: number }
 
@@ -17,8 +18,9 @@ type Box = [number, number, number, number]
 /** A part of a drawing that moves by itself. Its box, x and y of two corners; the side of its joint: left, right, top or bottom, none when it floats. */
 type Part = [Box, ("l" | "r" | "t" | "b")?]
 /** ears: the parts that follow each move a little late. pupil: the box in which the eye's pupil can slide. */
-type Rig = { parts: Record<string, Part>; ears?: string[]; wings?: string[]; pupil?: Box; books?: boolean }
-type Pose = { x: number; up: number; sy: number; shut: number; look: number; face: number; power: number; parts: Record<string, [number, number]> }
+type Rig = { parts: Record<string, Part>; ears?: string[]; wings?: string[]; pupil?: Box; books?: boolean; trick?: string }
+/** trick: how many seconds its own trick has gone on. out: it may leave the tank. */
+type Pose = { x: number; up: number; sy: number; shut: number; look: number; face: number; power: number; parts: Record<string, [number, number]>; trick?: number; out?: boolean }
 type Put = (x: number, y: number, c: number, k?: number) => void
 /** A drawing made ready: its middle, left edge, size, lighter and darker edges, the rows that can go when it crouches, and its shape as distances to its outline for each height of the tank. */
 type Form = Critter & { rig: Rig; mid: number; left: number; high: number; wide: number; lit: Grid; seams: number[]; shape: Record<number, number[]> }
@@ -57,11 +59,142 @@ export const RIGS: Record<string, Rig> = {
   Panoptyr: { parts: { wingL: [[4, 10, 14, 31], "r"], wingR: [[30, 10, 40, 31], "l"], tail: [[30, 33, 37, 40], "b"] }, ears: ["tail"], wings: ["wingL", "wingR"], pupil: [18, 20, 26, 24] },
   Worldwright: { parts: { hornL: [[9, 12, 14, 20], "r"], hornR: [[26, 12, 30, 19], "l"], sword: [[31, 9, 40, 34], "b"], armL: [[5, 20, 14, 37], "r"], head: [[15, 12, 25, 23], "b"] }, ears: ["hornL", "hornR"] },
   Eonwyrm: { parts: { mane: [[4, 9, 19, 29], "r"], crest: [[20, 9, 28, 17], "b"], tail: [[5, 31, 12, 38], "r"], head: [[25, 12, 39, 25], "l"] }, ears: ["mane", "tail", "crest"] },
+  Crackpot: { parts: { flower: [[17, 27, 22, 30], "b"], footL: [[17, 42, 20, 43], "t"], footR: [[23, 42, 26, 43], "t"] }, ears: ["flower"], trick: "Nib" },
+  Crockatoo: { parts: { head: [[13, 22, 31, 30], "b"] }, ears: ["head"], trick: "Bookworm" },
+  Troweasel: { parts: { tail: [[13, 22, 20, 38], "r"], head: [[21, 23, 31, 33], "b"] }, ears: ["tail"], trick: "Borer" },
+  Slabrador: { parts: { earL: [[12, 27, 15, 35], "r"], earR: [[29, 28, 32, 35], "l"], feet: [[16, 40, 28, 43], "t"] }, ears: ["earL", "earR"], trick: "Nib" },
+  Tadpoleon: { parts: { hat: [[15, 27, 29, 32], "b"], tail: [[15, 37, 17, 41], "r"] }, ears: ["hat"], trick: "Nib" },
+  Leggend: { parts: { head: [[15, 22, 28, 33], "b"] }, ears: [], trick: "Bookworm" },
+  Oarsome: { parts: { tail: [[11, 22, 22, 38], "r"], head: [[23, 26, 32, 34], "b"] }, ears: ["tail"], trick: "Eonwyrm" },
+  Chinflate: { parts: { hat: [[17, 22, 26, 24], "b"] }, ears: [], trick: "Farseer" },
+  Burrglar: { parts: { hook: [[20, 27, 26, 30], "b"], feet: [[18, 41, 25, 43], "t"] }, ears: ["hook"], trick: "Borer" },
+  Curlious: { parts: { curl: [[17, 22, 26, 29], "b"], leafL: [[11, 32, 17, 39], "r"], leafR: [[26, 32, 32, 39], "l"] }, ears: ["curl"], trick: "Nib" },
+  Chompost: { parts: { hook: [[20, 22, 26, 25], "b"], head: [[14, 22, 29, 33], "b"] }, ears: ["hook"], trick: "Anvilhorn" },
+  Capcorn: { parts: { cap: [[13, 22, 30, 31], "b"] }, ears: ["cap"], trick: "Nib" },
+  Lintenna: { parts: { aerial: [[16, 27, 25, 31], "b"] }, ears: ["aerial"], trick: "Farseer" },
+  Earwaves: { parts: { aerialL: [[11, 22, 19, 28], "b"], aerialR: [[22, 22, 32, 28], "b"], tail: [[28, 28, 32, 37], "b"], feet: [[11, 40, 30, 43], "t"] }, ears: ["aerialL", "aerialR", "tail"], trick: "Nib" },
+  Socketooth: { parts: { head: [[12, 22, 27, 32], "b"], tail: [[28, 27, 32, 41], "b"] }, ears: ["tail"], trick: "Bookworm" },
+  Spoolish: { parts: { end: [[25, 22, 32, 26], "b"], feet: [[14, 41, 28, 43], "t"] }, ears: ["end"], trick: "Nib" },
+  Snaggicle: { parts: { earL: [[16, 27, 19, 30], "b"], earR: [[22, 27, 25, 30], "b"], tail: [[25, 37, 28, 42], "l"] }, ears: ["earL", "earR", "tail"], trick: "Nib" },
+  Huskid: { parts: { skis: [[11, 40, 32, 43], "t"], head: [[18, 22, 29, 34], "b"], tail: [[11, 29, 17, 36], "r"] }, ears: ["tail"], trick: "Borer" },
+  Gnawthern: { parts: { head: [[12, 22, 28, 34], "b"], tail: [[11, 35, 14, 40], "r"] }, ears: ["tail"], trick: "Eonwyrm" },
+  Furlough: { parts: { end: [[24, 36, 32, 42], "t"], head: [[12, 22, 32, 35], "b"] }, ears: ["end"], trick: "Bookworm" },
+  Waxident: { parts: { flame: [[19, 27, 25, 31], "b"], drip: [[24, 38, 26, 40], "t"] }, ears: ["flame"], trick: "Nib" },
+  Strikitten: { parts: { tail: [[11, 22, 17, 34], "b"], ear: [[29, 25, 31, 27], "b"], head: [[22, 25, 32, 35], "b"] }, ears: ["tail"], trick: "Eonwyrm" },
+  Charcolt: { parts: { flame: [[11, 26, 15, 30], "b"], head: [[16, 22, 32, 31], "b"], tail: [[11, 35, 13, 39], "r"] }, ears: ["flame", "tail"], trick: "Borer" },
+  Dimbell: { parts: { tail: [[12, 22, 29, 28], "b"] }, ears: ["tail"], trick: "Nib" },
+  Peepsqueak: { parts: { tuftL: [[16, 27, 21, 30], "b"], tuftR: [[23, 27, 28, 30], "b"] }, ears: ["tuftL", "tuftR"], trick: "Farseer" },
+  Flapjacket: { parts: { wingL: [[12, 24, 16, 40], "r"], wingR: [[28, 24, 32, 40], "l"], head: [[17, 22, 27, 33], "b"] }, ears: ["wingL", "wingR"], trick: "Farseer" },
+  Octoknees: { parts: { legsL: [[11, 22, 15, 43], "r"], legsR: [[28, 22, 32, 43], "l"], head: [[17, 27, 26, 37], "b"] }, ears: ["head"], trick: "Farseer" },
+  Mewnlight: { parts: { tail: [[23, 22, 32, 43], "l"], head: [[12, 26, 22, 34], "b"] }, ears: ["tail"], trick: "Bookworm" },
+  Shovole: { parts: { head: [[12, 18, 35, 27], "b"], pawL: [[9, 28, 17, 40], "r"], pawR: [[27, 29, 35, 41], "l"] }, ears: ["pawL", "pawR"], trick: "Borer" },
+  Archenemu: { parts: { head: [[23, 17, 35, 29], "b"], arch: [[9, 17, 23, 29], "b"], tail: [[9, 31, 12, 37], "r"] }, ears: ["arch", "tail"], trick: "Bookworm" },
+  Cairnivore: { parts: { head: [[10, 17, 27, 32], "b"], tail: [[29, 25, 34, 33], "b"] }, ears: ["tail"], trick: "Bookworm" },
+  Cowlonnade: { parts: { head: [[19, 18, 35, 35], "l"], tail: [[9, 26, 11, 36], "t"] }, ears: ["tail"], trick: "Nib" },
+  Turtile: { parts: { head: [[9, 21, 18, 31], "b"], tail: [[33, 36, 35, 40], "l"] }, ears: ["tail"], trick: "Bookworm" },
+  Jaraffe: { parts: { head: [[17, 17, 30, 28], "b"] }, ears: [], trick: "Bookworm" },
+  Neckretary: { parts: { tail: [[9, 30, 13, 37], "r"], head: [[15, 17, 35, 27], "b"] }, ears: ["tail"], trick: "Eonwyrm" },
+  Speedreed: { parts: { rushL: [[11, 19, 16, 29], "b"], rushR: [[17, 17, 22, 28], "b"], head: [[24, 24, 35, 36], "l"] }, ears: ["rushL", "rushR"], trick: "Borer" },
+  Gillarious: { parts: { gillsL: [[9, 18, 15, 34], "r"], gillsR: [[29, 18, 35, 34], "l"], tail: [[29, 32, 35, 40], "l"], head: [[9, 18, 35, 32], "b"] }, ears: ["gillsL", "gillsR", "tail"], trick: "Nib" },
+  Scooperior: { parts: { jaw: [[30, 22, 35, 36], "l"], head: [[9, 17, 35, 36], "b"] }, ears: ["jaw"], trick: "Bookworm" },
+  Twiglodyte: { parts: { sticks: [[9, 17, 35, 27], "b"] }, ears: ["sticks"], trick: "Nib" },
+  Amfilebian: { parts: { head: [[12, 17, 31, 28], "b"] }, ears: [], trick: "Bookworm" },
+  Thistledo: { parts: { head: [[9, 18, 31, 35], "b"], earL: [[14, 18, 18, 21], "b"], earR: [[22, 18, 26, 21], "b"], tail: [[27, 34, 34, 42], "b"] }, ears: ["earL", "earR", "tail"], trick: "Nib" },
+  Lanceolot: { parts: { head: [[16, 18, 35, 29], "b"], tail: [[9, 26, 16, 32], "b"] }, ears: ["tail"], trick: "Borer" },
+  Dandeliar: { parts: { head: [[11, 17, 33, 36], "b"], globe: [[18, 17, 26, 25], "b"], leafL: [[11, 27, 16, 38], "r"], leafR: [[28, 27, 33, 38], "l"] }, ears: ["globe", "leafL", "leafR"], trick: "Nib" },
+  Knockwood: { parts: { head: [[9, 18, 35, 37], "b"], tail: [[9, 18, 14, 22], "b"] }, ears: ["tail"], trick: "Borer" },
+  Hedgemony: { parts: { towerL: [[9, 22, 18, 28], "b"], towerR: [[25, 18, 34, 28], "b"], flag: [[28, 18, 34, 22], "b"] }, ears: ["towerL", "towerR"], trick: "Nib" },
+  Podpourri: { parts: { head: [[23, 17, 35, 27], "b"], podTop: [[10, 17, 22, 27], "b"] }, ears: ["podTop"], trick: "Bookworm" },
+  Poochabola: { parts: { dish: [[24, 17, 35, 29], "l"], head: [[9, 17, 35, 34], "b"], tail: [[9, 35, 13, 42], "r"] }, ears: ["dish", "tail"], trick: "Eonwyrm" },
+  Boltail: { parts: { tail: [[9, 17, 17, 28], "b"], head: [[21, 17, 34, 30], "l"] }, ears: ["tail"], trick: "Borer" },
+  Trunktable: { parts: { horn: [[23, 17, 35, 35], "b"], head: [[9, 17, 35, 35], "b"] }, ears: ["horn"], trick: "Nib" },
+  Boingbok: { parts: { earL: [[17, 23, 21, 26], "r"], head: [[22, 17, 35, 33], "l"], tail: [[9, 19, 13, 26], "b"] }, ears: ["tail"], trick: "Mapmoth" },
+  Grizzlever: { parts: { lever: [[30, 19, 35, 35], "l"], armL: [[9, 27, 14, 39], "r"], head: [[12, 17, 27, 29], "b"] }, ears: ["lever"], trick: "Nib" },
+  Tellywag: { parts: { aerial: [[17, 17, 25, 19], "b"], head: [[9, 17, 34, 31], "b"], tail: [[29, 34, 35, 39], "b"] }, ears: ["aerial", "tail"], trick: "Bookworm" },
+  Earmuffin: { parts: { earL: [[12, 17, 21, 28], "b"], earR: [[23, 17, 32, 28], "b"], head: [[12, 17, 32, 37], "b"] }, ears: ["earL", "earR"], trick: "Mapmoth" },
+  Elkcavator: { parts: { antlers: [[14, 17, 35, 24], "b"], head: [[14, 17, 35, 43], "l"], tail: [[9, 27, 11, 32], "r"] }, ears: ["antlers", "tail"], trick: "Borer" },
+  Curtailor: { parts: { tail: [[10, 17, 20, 41], "r"], head: [[24, 17, 35, 30], "b"] }, ears: ["tail"], trick: "Eonwyrm" },
+  Tusktonic: { parts: { head: [[21, 17, 34, 42], "l"], tail: [[9, 29, 11, 36], "r"] }, ears: ["tail"], trick: "Borer" },
+  Anoyak: { parts: { head: [[19, 17, 34, 43], "l"], tail: [[9, 24, 11, 33], "r"] }, ears: ["tail"], trick: "Vaultback" },
+  Nightcub: { parts: { cap: [[26, 17, 34, 32], "l"], head: [[11, 17, 34, 34], "b"] }, ears: ["cap"], trick: "Nib" },
+  Quifflare: { parts: { head: [[13, 17, 31, 32], "b"] }, ears: [], trick: "Mapmoth" },
+  Impalava: { parts: { horns: [[10, 17, 24, 27], "r"], head: [[22, 19, 34, 28], "b"], tail: [[10, 27, 14, 34], "b"] }, ears: ["horns", "tail"], trick: "Mapmoth" },
+  Finchandle: { parts: { tail: [[9, 17, 24, 34], "b"], head: [[24, 26, 35, 33], "b"] }, ears: ["tail"], trick: "Eonwyrm" },
+  Huffalo: { parts: { head: [[23, 17, 35, 36], "b"], tail: [[9, 20, 12, 24], "b"] }, ears: ["tail"], trick: "Bookworm" },
+  Chimneigh: { parts: { head: [[21, 18, 35, 29], "b"], chimney: [[12, 17, 21, 28], "b"] }, ears: ["chimney"], trick: "Nib" },
+  Brazhen: { parts: { head: [[21, 17, 33, 29], "b"], tail: [[10, 17, 20, 25], "b"] }, ears: ["tail"], trick: "Bookworm" },
+  Owltitude: { parts: { head: [[9, 17, 35, 33], "b"], tuftL: [[9, 17, 14, 20], "b"], tuftR: [[21, 17, 26, 20], "b"] }, ears: ["tuftL", "tuftR"], trick: "Bookworm" },
+  Snoutdoors: { parts: { head: [[19, 17, 34, 43], "l"], tail: [[9, 28, 12, 41], "r"], snout: [[28, 35, 34, 43], "t"] }, ears: ["tail", "snout"], trick: "Eonwyrm" },
+  Supernosa: { parts: { head: [[9, 17, 35, 40], "b"], tuftL: [[11, 17, 15, 20], "b"], tuftR: [[21, 17, 25, 20], "b"] }, ears: ["tuftL", "tuftR"], trick: "Borer" },
+  Praycision: { parts: { head: [[13, 17, 31, 29], "b"] }, ears: [], trick: "Borer" },
+  Luminossum: { parts: { head: [[9, 27, 24, 40], "r"], lamps: [[13, 21, 31, 27], "t"] }, ears: ["lamps"], trick: "Nib" },
+  Conefused: { parts: { head: [[10, 18, 34, 41], "b"] }, ears: [], trick: "Bookworm" },
+  Sphinxtinct: { parts: { head: [[7, 14, 30, 29], "b"], tail: [[33, 31, 36, 42], "b"] }, ears: ["tail"], trick: "Bookworm" },
+  Triceratopple: { parts: { head: [[8, 14, 38, 36], "b"], tail: [[6, 29, 10, 38], "r"] }, ears: ["tail"], trick: "Eonwyrm" },
+  Amphorilla: { parts: { head: [[6, 14, 38, 28], "b"], armL: [[6, 29, 12, 43], "t"], armR: [[32, 29, 38, 43], "t"] }, ears: ["armL", "armR"], trick: "Forgehulk" },
+  Totemperament: { parts: { head: [[6, 14, 38, 22], "b"] }, ears: [], trick: "Bookworm" },
+  Stiltimate: { parts: { head: [[6, 14, 38, 33], "b"] }, ears: [], trick: "Bookworm" },
+  Floodgator: { parts: { head: [[8, 14, 37, 33], "b"] }, ears: [], trick: "Borer" },
+  Hippopetal: { parts: { head: [[6, 15, 38, 40], "b"] }, ears: [], trick: "Bookworm" },
+  Newtopia: { parts: { tail: [[6, 25, 12, 34], "b"], head: [[26, 23, 38, 34], "b"] }, ears: ["tail"], trick: "Eonwyrm" },
+  Cobramble: { parts: { tail: [[34, 32, 38, 38], "b"], head: [[6, 15, 38, 34], "b"] }, ears: ["tail"], trick: "Bookworm" },
+  Rootabear: { parts: { head: [[14, 15, 30, 31], "b"], armL: [[6, 24, 13, 36], "t"], armR: [[31, 24, 38, 36], "t"] }, ears: ["armL", "armR"], trick: "Forgehulk" },
+  Porcupineapple: { parts: { crown: [[6, 14, 36, 23], "b"], head: [[6, 14, 36, 36], "b"] }, ears: ["crown"], trick: "Nib" },
+  Flytrapeze: { parts: { trapLow: [[13, 25, 37, 32], "t"], head: [[13, 14, 37, 34], "b"], tail: [[6, 26, 11, 37], "b"] }, ears: ["trapLow", "tail"], trick: "Borer" },
+  Satellama: { parts: { head: [[17, 14, 27, 27], "b"], panelL: [[6, 21, 16, 35], "r"], panelR: [[28, 21, 38, 35], "l"] }, ears: ["panelL", "panelR"], trick: "Farseer" },
+  Turbullent: { parts: { blades: [[15, 14, 29, 24], "b"], head: [[6, 14, 38, 40], "b"] }, ears: ["blades"], trick: "Nib" },
+  Jukeboxer: { parts: { head: [[10, 14, 34, 28], "b"], earL: [[10, 14, 15, 23], "t"], earR: [[29, 14, 34, 23], "t"] }, ears: ["earL", "earR"], trick: "Nib" },
+  Ferrocious: { parts: { magnet: [[27, 14, 38, 24], "b"], tail: [[6, 25, 9, 34], "r"], head: [[22, 14, 38, 36], "l"] }, ears: ["magnet", "tail"], trick: "Borer" },
+  Vaneglory: { parts: { head: [[22, 16, 38, 31], "l"], vane: [[6, 14, 21, 23], "b"], tail: [[6, 30, 11, 41], "r"] }, ears: ["vane", "tail"], trick: "Nib" },
+  Avalynx: { parts: { fir: [[8, 14, 17, 21], "b"] }, ears: ["fir"], trick: "Nib" },
+  Fridgeon: { parts: { tail: [[6, 32, 8, 42], "r"], head: [[17, 14, 34, 21], "b"] }, ears: ["tail"], trick: "Bookworm" },
+  Cerbrrrus: { parts: { head: [[16, 14, 28, 24], "b"], headL: [[6, 19, 15, 28], "b"], headR: [[29, 19, 38, 28], "b"] }, ears: ["headL", "headR"], trick: "Tricrown" },
+  Flamingone: { parts: { head: [[17, 14, 29, 26], "b"], wingL: [[6, 14, 16, 34], "r"], wingR: [[31, 14, 38, 34], "l"] }, ears: ["wingL", "wingR", "head"], trick: "Omenwing" },
+  Smeltdown: { parts: { head: [[26, 21, 38, 36], "l"], tail: [[6, 26, 8, 32], "r"] }, ears: ["tail"], trick: "Vaultback" },
+  Badgerbecue: { parts: { head: [[6, 14, 32, 28], "b"], tongs: [[33, 17, 37, 33], "b"] }, ears: ["tongs", "head"], trick: "Nib" },
+  Anacandle: { parts: { head: [[22, 14, 38, 22], "b"], tail: [[34, 32, 38, 40], "l"] }, ears: ["tail"], trick: "Eonwyrm" },
+  Eclipride: { parts: { head: [[7, 14, 37, 33], "b"], tail: [[32, 34, 37, 42], "b"] }, ears: ["tail"], trick: "Bookworm" },
+  Mothership: { parts: { head: [[16, 14, 28, 31], "b"], wingL: [[6, 14, 15, 43], "r"], wingR: [[29, 14, 38, 43], "l"] }, ears: ["wingL", "wingR", "head"], trick: "Omenwing" },
+  Beaconine: { parts: { head: [[8, 14, 36, 38], "b"], tail: [[32, 33, 36, 42], "l"] }, ears: ["tail"], trick: "Bookworm" },
+  Constellephant: { parts: { head: [[16, 14, 38, 32], "b"], tail: [[6, 26, 8, 35], "t"] }, ears: ["tail"], trick: "Eonwyrm" },
+  Pterracotta: { parts: { wingL: [[6, 20, 16, 37], "r"], wingR: [[33, 20, 38, 37], "l"], head: [[6, 11, 36, 20], "b"] }, ears: ["wingL", "wingR"] },
+  Minotower: { parts: { armL: [[7, 25, 12, 42], "r"], armR: [[32, 25, 37, 42], "l"], head: [[6, 11, 38, 23], "b"], door: [[19, 32, 25, 38], "l"] }, ears: ["armL", "armR", "head"] },
+  Sarcophagoose: { parts: { head: [[11, 11, 37, 19], "b"], end: [[6, 32, 10, 38], "r"] }, ears: ["end"] },
+  Nessenger: { parts: { head: [[23, 11, 38, 22], "b"] }, ears: [] },
+  Axolotlas: { parts: { globe: [[23, 12, 37, 26], "b"], head: [[6, 11, 38, 30], "b"] }, ears: [] },
+  Marshmellow: { parts: { bird: [[32, 19, 38, 25], "b"], head: [[10, 11, 29, 32], "b"] }, ears: ["bird"] },
+  Werewillow: { parts: { head: [[13, 11, 31, 27], "b"], l: [[6, 31, 14, 42], "t"], r: [[29, 31, 38, 42], "t"] }, ears: ["l", "r"] },
+  Eightcorn: { parts: { hammer: [[6, 11, 12, 27], "r"], acorn: [[32, 11, 38, 28], "l"], curl: [[6, 33, 12, 40], "r"], brush: [[33, 29, 38, 39], "l"], head: [[13, 11, 31, 21], "b"] }, ears: ["hammer", "acorn", "curl", "brush"] },
+  Unicornucopia: { parts: { head: [[6, 11, 38, 33], "b"], tail: [[34, 32, 38, 42], "l"] }, ears: ["tail"] },
+  Ampparition: { parts: { head: [[6, 11, 38, 26], "b"], plug: [[31, 28, 38, 39], "b"], wave: [[30, 13, 38, 20], "l"] }, ears: ["wave", "plug"] },
+  Dynamoose: { parts: { head: [[6, 11, 38, 34], "b"] }, ears: [] },
+  Cyclopedia: { parts: { head: [[10, 11, 30, 31], "b"], card: [[31, 13, 38, 29], "b"] }, ears: ["card"] },
+  Aurorca: { parts: { head: [[11, 12, 38, 23], "b"], ribbonL: [[6, 20, 13, 32], "b"], ribbonR: [[32, 26, 38, 34], "b"] }, ears: ["ribbonL", "ribbonR"] },
+  Abdominable: { parts: { head: [[14, 11, 30, 23], "b"], fistL: [[6, 11, 13, 24], "b"], fistR: [[31, 11, 38, 24], "b"] }, ears: ["fistL", "fistR"] },
+  Glacierge: { parts: { head: [[13, 11, 26, 24], "b"], lamp: [[29, 22, 37, 33], "t"] }, ears: ["lamp"] },
+  Pegasizzle: { parts: { head: [[20, 11, 37, 25], "b"], wing: [[6, 11, 18, 30], "r"], tail: [[6, 31, 12, 39], "r"] }, ears: ["wing", "tail"] },
+  Griffinferno: { parts: { head: [[13, 11, 31, 23], "b"], wingl: [[6, 11, 13, 33], "r"], wingr: [[31, 11, 38, 30], "l"], tail: [[33, 31, 38, 42], "b"] }, ears: ["wingl", "wingr", "tail"] },
+  Phoenest: { parts: { head: [[16, 11, 29, 24], "b"], wingl: [[6, 13, 13, 32], "r"], wingr: [[31, 13, 38, 32], "l"] }, ears: ["wingl", "wingr"] },
+  Cometaur: { parts: { head: [[18, 11, 34, 22], "b"], tail: [[6, 11, 17, 25], "b"] }, ears: ["tail"] },
+  Knightmare: { parts: { head: [[6, 11, 33, 23], "b"], tail: [[35, 26, 38, 41], "l"] }, ears: ["tail"] },
+  Gargoyal: { parts: { head: [[14, 11, 30, 27], "b"], earL: [[10, 16, 14, 22], "r"], earR: [[30, 16, 34, 22], "l"] }, ears: ["earL", "earR"] },
+  Vigilens: { parts: { head: [[6, 11, 35, 25], "b"], eyepiece: [[6, 13, 19, 21], "r"], cloak: [[7, 31, 36, 41], "t"] }, ears: ["eyepiece"] },
+  Mendurance: { parts: { arm: [[6, 15, 14, 33], "b"], flag: [[21, 11, 28, 16], "b"], scaffold: [[27, 17, 38, 43], "b"] }, ears: ["arm", "flag"] },
+  Eternitree: { parts: { crown: [[6, 11, 27, 19], "b"], shelfR: [[27, 14, 38, 23], "l"], shelfL: [[29, 24, 38, 33], "l"], stick: [[6, 24, 13, 43], "b"] }, ears: ["crown", "shelfR", "shelfL"] },
+  Abdicape: { parts: { head: [[16, 11, 28, 21], "b"], gloveL: [[6, 20, 13, 28], "r"], gloveR: [[30, 15, 38, 24], "l"], hem: [[10, 38, 34, 43], "t"] }, ears: ["gloveL", "gloveR"] },
+  Heirloomer: { parts: { earL: [[6, 11, 14, 14], "b"], earR: [[32, 12, 38, 15], "b"], head: [[6, 11, 38, 26], "b"] }, ears: ["earL", "earR"] },
+  Armbition: { parts: { armsL: [[6, 12, 14, 39], "r"], armsR: [[28, 12, 38, 39], "l"], armTop: [[17, 12, 26, 24], "b"] }, ears: ["armsL", "armsR", "armTop"] },
+  Mixtaken: { parts: { head: [[15, 12, 35, 28], "b"], wing: [[6, 17, 14, 31], "r"], flipper: [[32, 23, 38, 35], "l"] }, ears: ["wing", "flipper"] },
+  Ouroboring: { parts: { head: [[6, 11, 37, 23], "b"] }, ears: [] },
+  Eggsit: { parts: { door: [[23, 25, 35, 41], "t"], head: [[8, 11, 35, 37], "b"], feet: [[9, 39, 28, 43], "t"] }, ears: ["door"] },
 }
 
 const rigOf = (name: string): Rig => RIGS[name] ?? RIGS.Egg // one that is not known moves as a whole
 
 /* ---------- drawing ---------- */
+/** The Egg's cracks, x and y in its drawing, in the order in which they come: from its zigzag band up and down. */
+const CRACKS = [[21, 37], [22, 36], [23, 35], [21, 39], [23, 34], [22, 40], [24, 33], [22, 41], [24, 32], [21, 36], [21, 42], [22, 34], [21, 33], [22, 39]]
+const cracked = (t: number) => clamp(Math.floor((t / HATCH) * CRACKS.length), 0, CRACKS.length)
 const PLASTER = [".ccccc.", "cwwcwwc", ".ccccc."]
 const PAD = 12, N = 44 + 2 * PAD
 /** Light from above: brighter upper edges, deeper lower ones. Travels with the parts, as it is painted on the drawing itself. */
@@ -89,7 +222,7 @@ function moved(g: Grid, [box, joint]: Part, by: [number, number]): Grid {
 }
 function shut(g: Grid, eyes: any[][]): Grid {
   const n = g.map((r) => r.slice())
-  for (const [x, y, w, h, lid = "a"] of eyes) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) n[y + j + PAD][x + i + PAD] = j !== h >> 1 ? lid : lid === "c" ? "b" : "c"
+  for (const [x, y, w, h, lid = "a"] of eyes) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) n[y + j + PAD][x + i + PAD] = j !== h >> 1 || lid === "." ? lid : lid === "c" ? "b" : "c"
   return n
 }
 function slide(g: Grid, [x0, y0, x1, y1]: Box, d: number): Grid { // the pupil, inside its eye
@@ -153,25 +286,109 @@ function hop(p: Pose, t: number, h: number, name: string, d = 0.95) {
 /** Each critter's own trick. t: 0 to SPECIAL seconds. */
 const SPECIAL = 2.8
 function special(name: string, t: number): Pose {
-  const p = living(name, t, 0.4); p.power = t > 0.5 && t < 2.3 ? 1 : 0
+  const as = rigOf(name).trick ?? name, p = living(name, t, 0.4); p.power = t > 0.5 && t < 2.3 ? 1 : 0
   const crouch = key(t, [0, 0], [0.45, -2.6, out], [0.6, 1.4, out], [0.8, 0], [2.3, 0], [2.5, -1.4], [2.8, 0]); p.sy += crouch
   const beat = (at: number, d = 0.45) => { const k = (t - at) / d; return key(k, [0, 0], [0.5, 1], [0.68, -1, into], [0.8, -0.8], [1.1, 0]) } // up, then hard down
-  if (name === "Nib") { p.x = key(t, [0, 0], [0.5, -2], [0.7, 3, out], [1, 0], [1.2, -2], [1.4, 3, out], [2, 0]); swing(p, name, 1.5 * sin(t, 3), 0) }
-  else if (name === "Periscrawl") { add(p, "scope", 0, key(t, [0.4, 0], [0.9, -4, back], [2.2, -4], [2.6, 0])); p.look = Math.round(key(t, [0.9, 0], [1.1, 1], [1.5, 1], [1.7, -1], [2.1, -1], [2.3, 0])) }
-  else if (name === "Borer") { p.x = key(t, [0.3, 0], [0.55, -3], [0.8, 4, out], [2.1, 4], [2.6, 0]); add(p, "drill", p.power ? (Math.floor(t * 15) % 2 ? 1 : 0) : 0, 0) }
-  else if (name === "Bookworm") { add(p, "head", key(t, [0.5, 0], [0.8, 1], [1.2, -1], [1.6, 1], [2, 0]), 1); swing(p, name, 0, 1.6 * spring(t - 1, 2.5, 2)) }
-  else if (name === "Farseer") { swing(p, name, 1.5 * p.power, -2 * sin(t, 1.4) * p.power); p.up = p.power ? 2 + sin(t, 1) : 0 }
-  else if (name === "Pathwright") add(p, "lamp", 1.4 * sin(t - 0.4, 0.9) * key(t, [0.3, 0], [0.8, 1], [2, 1], [2.8, 0]), -1.5 * p.power)
-  else if (name === "Mapmoth" || name === "Omenwing" || name === "Panoptyr") { const k = key(t, [0.3, 0], [0.7, 1], [2.1, 1], [2.6, 0]); flap(p, name, t, 2.6, 2.4 * k); p.up = key(t, [0.5, 0], [1, 5], [1.9, 5 + sin(t, 1.3)], [2.35, 0, into]); if (name === "Panoptyr") p.look = Math.round(2.4 * sin(t, 0.8) * k) }
-  else if (name === "Anvilhorn") { const b = beat(0.6) + beat(1.2) + beat(1.8); add(p, "head", 0, -3.4 * b); p.sy += Math.min(0, b) * 1.5 }
-  else if (name === "Runesmith") { const b = beat(0.6) + beat(1.2) + beat(1.8); add(p, "hammer", 0, -3 * b); p.x = -b }
-  else if (name === "Vaultback") { add(p, "head", key(t, [0.4, 0], [0.8, -3], [1.7, -3], [2, 2, back], [2.6, 0]), 0); p.sy += 0.8 * sin(t, 6) * p.power }
-  else if (name === "Forgehulk") { const b = beat(0.5, 0.4) + beat(1, 0.4) + beat(1.5, 0.4) + beat(2, 0.4), l = t % 1 < 0.5 ? 1 : 0; add(p, "armL", -b, -4 * Math.max(0, b)); add(p, "armR", b, -4 * Math.max(0, b)); p.sy += Math.min(0, b) * 2 + l * 0 }
-  else if (name === "Archivore") for (let i = 1; i < 5; i++) add(p, "b" + i, 2.2 * sin(t, 1, i * 0.25) * p.power, 3 * sin(t, 1, i * 0.25 + 0.25) * p.power)
-  else if (name === "Tricrown") for (const [i, n] of ["headL", "headM", "headR"].entries()) { const b = beat(0.5 + i * 0.35) + beat(1.5 + i * 0.25); add(p, n, (i - 1) * 2 * b, -3 * b) }
-  else if (name === "Worldwright") { add(p, "sword", key(t, [0.3, 0], [0.8, 2], [1, -2, into], [1.3, -2], [1.7, 1, back], [2.2, 0]), key(t, [0.3, 0], [0.8, -3], [1, 2, into], [1.5, 2], [2, 0])); p.x = key(t, [0.3, 0], [0.8, 1], [1, -2, into], [1.6, 0]) }
-  else if (name === "Eonwyrm") { add(p, "head", key(t, [0.4, 0], [0.8, -2], [1.05, 1, out], [2.1, 1], [2.6, 0]), key(t, [0.4, 0], [0.8, -1], [1.05, 1, out], [2.1, 1], [2.6, 0])); swing(p, name, 1.5 * p.power, 1.5 * sin(t, 2.2) * p.power) }
+  if (as === "Nib") { p.x = key(t, [0, 0], [0.5, -2], [0.7, 3, out], [1, 0], [1.2, -2], [1.4, 3, out], [2, 0]); swing(p, name, 1.5 * sin(t, 3), 0) }
+  else if (as === "Periscrawl") { add(p, "scope", 0, key(t, [0.4, 0], [0.9, -4, back], [2.2, -4], [2.6, 0])); p.look = Math.round(key(t, [0.9, 0], [1.1, 1], [1.5, 1], [1.7, -1], [2.1, -1], [2.3, 0])) }
+  else if (as === "Borer") { p.x = key(t, [0.3, 0], [0.55, -3], [0.8, 4, out], [2.1, 4], [2.6, 0]); add(p, "drill", p.power ? (Math.floor(t * 15) % 2 ? 1 : 0) : 0, 0) }
+  else if (as === "Bookworm") { add(p, "head", key(t, [0.5, 0], [0.8, 1], [1.2, -1], [1.6, 1], [2, 0]), 1); swing(p, name, 0, 1.6 * spring(t - 1, 2.5, 2)) }
+  else if (as === "Farseer") { swing(p, name, 1.5 * p.power, -2 * sin(t, 1.4) * p.power); p.up = p.power ? 2 + sin(t, 1) : 0 }
+  else if (as === "Pathwright") add(p, "lamp", 1.4 * sin(t - 0.4, 0.9) * key(t, [0.3, 0], [0.8, 1], [2, 1], [2.8, 0]), -1.5 * p.power)
+  else if (as === "Mapmoth" || as === "Omenwing" || as === "Panoptyr") { const k = key(t, [0.3, 0], [0.7, 1], [2.1, 1], [2.6, 0]); flap(p, name, t, 2.6, 2.4 * k); p.up = key(t, [0.5, 0], [1, 5], [1.9, 5 + sin(t, 1.3)], [2.35, 0, into]); if (as === "Panoptyr") p.look = Math.round(2.4 * sin(t, 0.8) * k) }
+  else if (as === "Anvilhorn") { const b = beat(0.6) + beat(1.2) + beat(1.8); add(p, "head", 0, -3.4 * b); p.sy += Math.min(0, b) * 1.5 }
+  else if (as === "Runesmith") { const b = beat(0.6) + beat(1.2) + beat(1.8); add(p, "hammer", 0, -3 * b); p.x = -b }
+  else if (as === "Vaultback") { add(p, "head", key(t, [0.4, 0], [0.8, -3], [1.7, -3], [2, 2, back], [2.6, 0]), 0); p.sy += 0.8 * sin(t, 6) * p.power }
+  else if (as === "Forgehulk") { const b = beat(0.5, 0.4) + beat(1, 0.4) + beat(1.5, 0.4) + beat(2, 0.4); add(p, "armL", -b, -4 * Math.max(0, b)); add(p, "armR", b, -4 * Math.max(0, b)); p.sy += Math.min(0, b) * 2 }
+  else if (as === "Archivore") for (let i = 1; i < 5; i++) add(p, "b" + i, 2.2 * sin(t, 1, i * 0.25) * p.power, 3 * sin(t, 1, i * 0.25 + 0.25) * p.power)
+  else if (as === "Tricrown") for (const [i, n] of ["headL", "headM", "headR"].entries()) { const b = beat(0.5 + i * 0.35) + beat(1.5 + i * 0.25); add(p, n, (i - 1) * 2 * b, -3 * b) }
+  else if (as === "Worldwright") { add(p, "sword", key(t, [0.3, 0], [0.8, 2], [1, -2, into], [1.3, -2], [1.7, 1, back], [2.2, 0]), key(t, [0.3, 0], [0.8, -3], [1, 2, into], [1.5, 2], [2, 0])); p.x = key(t, [0.3, 0], [0.8, 1], [1, -2, into], [1.6, 0]) }
+  else if (as === "Eonwyrm") { add(p, "head", key(t, [0.4, 0], [0.8, -2], [1.05, 1, out], [2.1, 1], [2.6, 0]), key(t, [0.4, 0], [0.8, -1], [1.05, 1, out], [2.1, 1], [2.6, 0])); swing(p, name, 1.5 * p.power, 1.5 * sin(t, 2.2) * p.power) }
+  MYTHS[name]?.pose?.(p, t); p.trick = t
   return p
+}
+
+/** A brush for the tricks of the Myths: x and y count from the drawing's own upper left corner. It reads the drawing as it was. */
+function brush(c: Form, g: Grid) {
+  const n = g.map((r) => r.slice()), ox = c.left + PAD, oy = 44 - c.high + PAD, get = (x: number, y: number) => g[y + oy]?.[x + ox] ?? "."
+  const set = (x: number, y: number, ch: string) => { x = Math.round(x) + ox; y = Math.round(y) + oy; if (n[y]?.[x]) n[y][x] = ch }
+  const each = ([x0, y0, x1, y1]: Box, f: (x: number, y: number, ch: string) => string | 0) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const ch = f(x, y, get(x, y)); if (ch) set(x, y, ch) } }
+  return {
+    n, get, set, each,
+    /** Cuts pieces out and puts each down so far from its place. */
+    fly: (...pieces: [Box, number, number][]) => { for (const [box] of pieces) each(box, () => "."); for (const [box, dx, dy] of pieces) each(box, (x, y, ch) => (ch !== "." && set(x + Math.round(dx), y + Math.round(dy), ch), 0)) },
+    /** Lowers what is in the box, which hides what leaves it below. Below 0 it rises, and its last row is repeated. */
+    sink: ([x0, y0, x1, y1]: Box, d: number) => { d = Math.round(d); if (d) each([x0, y0 + Math.min(0, d), x1, y1], (x, y) => (y - d < y0 ? "." : get(x, Math.min(y1, y - d)))) },
+    /** Its light parts shine where f says so, and are dark elsewhere. */
+    shine: (box: Box, f: (x: number, y: number) => boolean, dark = "b") => each(box, (x, y, ch) => ("wWv".includes(ch) ? (f(x, y) ? "W" : dark) : 0)),
+  }
+}
+type Brush = ReturnType<typeof brush>
+const held = (t: number) => key(t, [0.3, 0], [0.7, 1], [2.1, 1], [2.6, 0]), FULL: Box = [0, 0, 32, 32]
+/** The own tricks of the Myths. pose: how it moves. show: what changes in its drawing. t: 0 to SPECIAL seconds. */
+export const MYTHS: Record<string, { pose?: (p: Pose, t: number) => void; show?: (b: Brush, t: number) => void }> = {
+  // a wing breaks off along its crack, falls, and snaps back
+  Pterracotta: { pose: (p, t) => add(p, "head", key(t, [0.9, 0], [1.1, 1], [1.8, 1], [2, 0]), key(t, [0.9, 0], [1.1, 1], [1.8, 1], [2, 0])), show: (b, t) => b.fly([[27, 9, 32, 26], key(t, [0.5, 0], [0.7, 1], [1.8, 1], [2, 0, back]), key(t, [0.6, 0], [0.95, 6, into], [1.75, 6], [2, 0, back])]) },
+  // the door in its belly opens and two eyes look out
+  Minotower: { show: (b, t) => { const k = key(t, [0.4, 0], [0.8, 6, out], [2.2, 6], [2.6, 0]); b.each([13, 21, 19, 26], (x, y, ch) => (ch !== "c" && x - 13 < k ? (y === 23 && (x === 15 || x === 17) && Math.abs(t - 1.5) > 0.08 ? "W" : "c") : 0)) } },
+  // ducks behind its bandages, then pops out with a honk
+  Sarcophagoose: { pose: (p, t) => { p.sy = key(t, [0.2, 0], [0.5, -2.5], [1.4, -2.5], [1.55, 3, out], [2.1, 1], [2.6, 0]); add(p, "end", -2 * held(t), 0) }, show: (b, t) => b.sink([5, 0, 24, 15], key(t, [0.3, 0], [0.7, 8, into], [1.4, 8], [1.55, 0, out])) },
+  // dives until only the humps show, and comes up with the envelope open
+  Nessenger: { show: (b, t) => { b.sink([17, 0, 32, 26], key(t, [0.3, 0], [0.9, 27, into], [1.4, 27], [1.8, 0, out])); if (t > 1.8 && t < 2.6) for (let i = 0; i < 7; i++) for (let x = 21 + i; x <= 31 - i; x++) b.set(x, 17 - i, x === 21 + i || x === 31 - i ? "c" : "W") } },
+  // the world spins on its finger
+  Axolotlas: { show: (b, t) => { const turn = key(t, [0.3, 0], [2.6, 2]); for (let y = 1; y <= 15; y++) { const row = [...Array(15).keys()].map((i) => i + 17).filter((x) => !".c".includes(b.get(x, y))); row.forEach((x, i) => b.set(x, y, b.get(row[(i + Math.floor(turn * row.length)) % row.length], y))) } } },
+  // the bird flies a loop round the cattails and lands on the finger again
+  Marshmellow: { pose: (p, t) => { add(p, "head", key(t, [0.5, 0], [1, -1], [1.7, -1], [2.2, 0]), 0) }, show: (b, t) => { const q = key(t, [0.4, 0], [2.3, 1]) * TAU; b.fly([[26, 8, 31, 13], 11 * (Math.cos(q) - 1), -8 * Math.sin(q / 2) + 3 * Math.sin(q)]) } },
+  // howls at the moon, and its willow twigs lift and drop in a wave
+  Werewillow: { pose: (p, t) => { add(p, "head", 0, -2 * held(t)); add(p, "l", 0, 1.6 * sin(t, 1.4) * held(t)); add(p, "r", 0, 1.6 * sin(t, 1.4, -0.3) * held(t)) } },
+  // juggles the hammer and the acorn from root to root
+  Eightcorn: { pose: (p, t) => { add(p, "curl", 0, sin(t, 2) * held(t)); add(p, "brush", 0, sin(t, 2, 0.5) * held(t)) }, show: (b, t) => { const q = key(t, [0.4, 0], [1.1, 1], [1.5, 1], [2.2, 0]), high = Math.sin(q * Math.PI); b.fly([[0, 1, 6, 5], 25 * q, -3 * high], [[26, 0, 32, 5], -25 * q, 5 * high]) } },
+  // nods, and catches the fruit that drops from its horn
+  Unicornucopia: { pose: (p, t) => add(p, "head", 0, key(t, [0.3, 0], [0.5, 1.5], [0.7, 0], [1.6, 0], [1.75, 1.5], [1.9, 0], [2.05, 1.5], [2.2, 0])), show: (b, t) => { const q = (t - 0.6) / 1; if (q > 0 && q < 1) for (let i = -2; i < 3; i++) for (let j = -2; j < 3; j++) if (Math.abs(i) + Math.abs(j) < 4) b.set(26 - 22 * q + i, 6 - 20 * q * (1 - q) + 12 * q + j, Math.abs(i) > 1 || Math.abs(j) > 1 ? "c" : "W") } },
+  // plugs itself in and lights up
+  Ampparition: { pose: (p, t) => { add(p, "plug", 0, key(t, [0.3, 0], [0.5, -2], [0.7, 3, into], [2.2, 3], [2.5, 0])); p.x = t > 0.7 && t < 2.2 ? 0.8 * sin(t, 9) : 0 }, show: (b, t) => { if (t > 0.7 && t < 2.2 && Math.floor(t * 11) % 5) b.each([0, 0, 26, 31], (_, __, ch) => (ch === "a" || ch === "A" ? "W" : ch === "b" ? "a" : 0)) } },
+  // a spark runs from coil to coil
+  Dynamoose: { show: (b, t) => { if (t < 0.4 || t > 2.4) return; b.shine([0, 0, 32, 12], (x) => Math.abs(16 - x) > 16 - key(t, [0.4, 0], [0.8, 8])); if (t > 0.8) for (let x = 8; x <= 24; x++) b.set(x, 2.5 + 2.5 * (hash(x, Math.floor(t * 14)) - 0.5) * 2, "W") } },
+  // holds the card before its eye and looks you up
+  Cyclopedia: { show: (b, t) => { b.fly([[25, 2, 32, 7], -14 * held(t), 4 * held(t)]); if (t > 0.8 && t < 2.1) { const y = 7 + Math.floor((t - 0.8) * 4.6); for (let x = 12; x <= 17; x++) if (y < 12) b.set(x, y, "W") } } },
+  // the light climbs up both ribbons while it leaps higher and splashes back
+  Aurorca: { show: (b, t) => { const d = Math.round(key(t, [0.5, 0], [1.1, 5, out], [1.7, 5], [2, 0, into])), side = (x: number, y: number) => (x < 8 && y > 7) || (x > 25 && y > 13); b.each([0, -6, 32, 21], (x, y) => (side(x, y) ? 0 : side(x, y + d) ? "." : b.get(x, Math.min(21, y + d)))); const top = key(t, [0.3, 28], [1.3, 6]), lit = t > 0.3 && t < 2.3; if (lit) for (const box of [[0, 1, 7, 20], [26, 9, 32, 22]] as Box[]) b.shine(box, (_, y) => y > top, "a") } },
+  // pumps its left and right fist in turn, then a glint runs over the six-pack
+  Abdominable: { pose: (p, t) => { const f = (at: number) => key(t, [at, 0], [at + 0.2, -4, out], [at + 0.45, 0]); add(p, "fistL", 0, f(0.3) + f(1.1)); add(p, "fistR", 0, f(0.7) + f(1.5)) }, show: (b, t) => b.each([9, 12, 23, 25], (x, y, ch) => ("aAb".includes(ch) && Math.abs(x + y - key(t, [1.8, 18], [2.5, 52])) < 1.6 ? "W" : 0)) },
+  // lifts the lamp, and its keys light up one after another
+  Glacierge: { pose: (p, t) => add(p, "lamp", 0, -2 * held(t)), show: (b, t) => { if (t > 0.3 && t < 2.5) { b.shine([8, 15, 18, 23], (x) => t > (x < 11 ? 0.8 : x < 15 ? 1.2 : 1.6), "a"); b.shine([23, 11, 31, 22], () => true) } } },
+  // the wing flares and it hangs in the air for a moment
+  Pegasizzle: { pose: (p, t) => { add(p, "wing", 0, 2.4 * sin(t, 2.6) * held(t)); add(p, "tail", 0, sin(t, 2) * held(t)); p.up = key(t, [0.5, 0], [0.9, 5, out], [1.9, 5 + sin(t, 1.3)], [2.35, 0, into]) }, show: (b, t) => { if (t > 0.5 && t < 2.2) for (const box of [[0, 0, 16, 19], [0, 19, 6, 28]] as Box[]) b.shine(box, (x, y) => (x + y + Math.floor(t * 14)) % 4 !== 0, "w") } },
+  // its wings work like bellows and the fire leaps
+  Griffinferno: { pose: (p, t) => { const k = held(t) * sin(t, 1.8); add(p, "wingl", 1.5 * k, -1.5 * k); add(p, "wingr", -1.5 * k, -1.5 * k); add(p, "tail", 0, k) }, show: (b, t) => { if (t > 0.5 && t < 2.4) b.each([14, 14, 19, 22], (x, y, ch) => ("cwWv".includes(ch) ? (y >= 16 + 1.2 * Math.abs(x - 16.5) - 2 * sin(t, 1.8 + (x % 3) * 0.7, x * 0.37) ? (y > 18 ? "W" : "w") : "c") : 0)) } },
+  // sinks into its nest until only the crest shows, then rises
+  Phoenest: { show: (b, t) => { const d = key(t, [0.3, 0], [1, 19], [1.5, 19], [1.8, 0, out]); b.sink([0, 0, 32, 23], d); if (t > 1.6 && t < 2.5) b.shine([0, 0, 32, 32], () => true) } },
+  // shoots out of one side of the tank and comes back on the other
+  Cometaur: { pose: (p, t) => { p.out = t > 0.5 && t < 1.9; p.sy = 0; p.x = key(t, [0.2, 0], [0.5, -2], [1, 40, into]); if (t >= 1.2) p.x = key(t, [1.2, -40], [1.9, 0, out]) } },
+  // the visor drops and its eye glows
+  Knightmare: { pose: (p, t) => add(p, "head", 0, key(t, [0.4, 0], [0.7, 1, into], [2.2, 1], [2.5, 0])), show: (b, t) => { const k = key(t, [0.4, 0], [0.7, 5, into], [2.2, 5], [2.5, 0]); b.each([7, 6, 12, 10], (x, y, ch) => (ch === "." || y - 6 >= k ? 0 : y === 8 && x > 7 && x < 12 ? (t > 0.9 && sin(t, 2) > -0.6 ? "W" : "c") : "b")) } },
+  // turns to stone, then opens one eye
+  Gargoyal: { pose: (p, t) => { if (t > 0.4 && t < 2.3) { p.parts = {}; p.sy = 0 } }, show: (b, t) => { if (t < 0.4 || t > 2.3) return; const y = key(t, [0.4, 0], [0.8, 33], [2, 33], [2.3, 0]); b.each([0, 0, 32, y | 0], (x, y, ch) => { const eye = y > 8 && y < 13 && x > 10 && x < 22; return eye && "wWv".includes(ch) ? (x > 16 && t > 1.4 ? "W" : "b") : "aAwWv".includes(ch) ? "b" : ch === "b" || ch === "B" ? "B" : 0 }) } },
+  // slides its legs shut one by one, then shoots up for a better look
+  Vigilens: { pose: (p, t) => { p.sy = 0; add(p, "eyepiece", key(t, [1.6, 0], [1.8, -2, out], [2.2, -2], [2.5, 0]), 0) }, show: (b, t) => b.sink([0, 0, 31, 28], key(t, [0.3, 0], [0.45, 3], [0.7, 3], [0.85, 6], [1.1, 6], [1.25, 9], [1.5, 9], [1.7, -2, out], [2.3, -2], [2.6, 0])) },
+  // slumps, the scaffold catches it, and it heaves itself up again
+  Mendurance: { pose: (p, t) => { p.sy = key(t, [0.4, 0], [0.8, -3, into], [1.5, -3], [1.9, 2, back], [2.4, 0]) }, show: (b, t) => { const k = key(t, [0.4, 0], [0.8, 5, into], [1.5, 5], [1.9, 0, back]); if (Math.round(k)) { b.each([0, 0, 21, 27], () => "."); b.each([0, 0, 21, 27], (x, y, ch) => (ch !== "." && b.set(x + (k * (27 - y)) / 27, y, ch), 0)) } } },
+  // a book falls off the shelf, and the stick hooks it back
+  Eternitree: { pose: (p, t) => add(p, "stick", 0, key(t, [1.4, 0], [1.6, -3, out], [1.9, -3], [2.2, 0])), show: (b, t) => { const q = key(t, [1.5, 0], [2, 1]); b.fly([[22, 5, 23, 10], 0, t < 1.5 ? key(t, [0.4, 0], [0.8, 21, into], [0.95, 19], [1.1, 21]) : 21 * (1 - q) - 6 * Math.sin(q * Math.PI)]) } },
+  // the crown hops off, the gloves catch it and put it back slightly crooked
+  Abdicape: { pose: (p, t) => { const k = key(t, [0.8, 0], [1.1, 1], [1.8, 1], [2.1, 0]); add(p, "gloveL", 3 * k, -5 * k); add(p, "gloveR", -4 * k, -2 * k); p.sy = 0 }, show: (b, t) => b.fly([[10, 0, 22, 10], key(t, [1.4, 0], [1.7, 1], [2.5, 1], [2.7, 0]), key(t, [0.3, 0], [0.7, -3, out], [1.4, -3], [1.7, 0])]) },
+  // grandmother fades out, the cub hangs in the air and looks down, she comes back
+  Heirloomer: { pose: (p) => { p.sy = 0 }, show: (b, t) => { const k = key(t, [0.3, 0], [0.9, 1.01], [1.9, 1.01], [2.5, 0]), cub = (x: number, y: number) => y > 1 && y < 20 && x > (y < 12 ? 18 : y < 15 ? 19 : 22); b.each(FULL, (x, y, ch) => (ch !== "." && !cub(x, y) && hash(x, y) < k ? "." : 0)); if (t > 1.1 && t < 1.8) for (const x of [23, 28]) { b.set(x, 8, "a"); b.set(x, 11, "c") } } },
+  // all five tools work at once
+  Armbition: { pose: (p, t) => { const k = 2.4 * held(t); add(p, "armsL", 0, k * sin(t, 2.6)); add(p, "armsR", 0, k * sin(t, 2.6, 0.5)); add(p, "armTop", 0, -k * Math.abs(sin(t, 1.8))) } },
+  // flipper and wing pop off, swap sides, and get swapped back
+  Mixtaken: { show: (b, t) => { const q = key(t, [0.4, 0], [0.9, 1], [1.7, 1], [2.2, 0]), high = Math.sin(q * Math.PI); b.fly([[0, 5, 7, 19], 25 * q, -5 * high + 2 * q], [[26, 11, 32, 22], -26 * q, 5 * high - 2 * q]) } },
+  // rolls round once and looks just as bored
+  Ouroboring: { pose: (p, t) => { p.sy = 0; p.parts = {}; p.x = 3 * sin(t - 0.4, 0.5) * held(t) }, show: (b, t) => { const a = key(t, [0.4, 0], [2.2, 1]) * TAU, [u, v] = [Math.cos(a), Math.sin(a)]; if (a > 0 && a < TAU) b.each([-3, -2, 34, 32], (x, y) => b.get(Math.round(15.5 + (x - 15.5) * u + (y - 16) * v), Math.round(16 - (x - 15.5) * v + (y - 16) * u))) } },
+  // the door slams, its eyes go wide, and the door opens a crack
+  Eggsit: { pose: (p, t) => { p.x = 1.5 * spring(t - 0.55, 5, 4); p.sy = 0 }, show: (b, t) => { if (t < 0.5 || t > 2.5) return
+    const crack = t > 1.7 ? 2 : 0; b.each([14, 14, 27, 30], (x, y) => (y < 26 ? b.get(22 - x, y).replace(/[wa]/, "b") : x > 19 && y < 29 ? "." : 0)); b.each([5, 15, 17, 24], (x, y) => (x === 5 || x === 17 || y === 15 || y === 24 ? "c" : x < 6 + crack ? "W" : x === 15 && y === 20 ? "w" : "b"))
+    for (const x of [6, 13]) b.each([x, 8, x + 2, 10], (i, y) => (i === x + 1 && y === 9 ? "c" : "W")) } },
 }
 
 /** Idle is a string of little scenes, 4 seconds each, picked by chance: it looks round, strolls, hops, stretches, shakes itself, shows its trick. */
@@ -183,7 +400,7 @@ function idle(name: string, t: number, seed: number, room: number): Pose {
   const n = Math.floor(t / SLOT), s = t - n * SLOT, what = pick(seed, n), from = spot(seed, n - 1) * room, to = spot(seed, n) * room
   let p = living(name, t)
   if (name === "Egg") { const r = s - 1.5; p.x = r > 0 && hash(seed, n) < 0.5 ? 2.2 * spring(r, 2.2, 2.5) : 0; p.up = r > 0 && hash(seed, n) < 0.2 ? Math.abs(1.6 * spring(r, 2, 4)) : 0; return p }
-  if (what === "special" && s < SPECIAL) p = special(name, s)
+  if (what === "special" && s < SPECIAL) { p = special(name, s); p.x *= way(seed, n) } // its trick goes the way it faces
   else if (what === "look") { const l = key(s, [0.3, 0], [0.6, 1], [1.5, 1], [1.8, -1], [2.8, -1], [3.1, 0]); p.look = Math.round(l * 1.4); if (rigOf(name).parts.head) add(p, "head", l * 1.3, 0); else p.x += l; swing(p, name, 0, -0.9 * Math.abs(l)) }
   else if (what === "hop") { hop(p, s - 0.6, 5, name); if (s > 1.6) hop(p, s - 1.7, 3, name) }
   else if (what === "stretch") { const k = key(s, [0.3, 0], [0.9, -1, out], [1.8, 1, back], [2.7, 1], [3.2, 0]); p.sy += 2.4 * k; swing(p, name, 1.4 * k, -1.2 * k); p.shut = s > 1.5 && s < 2.8 ? 1 : 0; for (const w of rigOf(name).wings ?? []) add(p, w, 0, -2 * Math.max(0, k)) }
@@ -207,18 +424,21 @@ function poseOf(name: string, move: Move, t: number, seed: number, room: number)
   else if (move === "Maker") { const s = (t % 0.9) / 0.9, b = key(s, [0, 0], [0.45, 1], [0.6, -1, into], [0.8, 0]); p.x -= b; p.sy += 1.4 * b; swing(p, name, 0, -1.5 * b); if (rigOf(name).parts.hammer) add(p, "hammer", 0, -3 * b); else if (rigOf(name).parts.head) add(p, "head", 0, -1.6 * b); p.power = 1 }
   else if (move === "Scout") { const s = sin(t, 0.22); p.x += 1 + s; p.look = 1; if (rigOf(name).parts.head) add(p, "head", 1.5 + s, 0.8); swing(p, name, 0.6 * sin(t, 1.8), -0.8) }
   else if (move === "Keeper") { if (rigOf(name).parts.head) add(p, "head", sin(t, 0.6), 1.2); p.look = 1; swing(p, name, 0.4 * sin(t, 1.2), 0.6) }
+  else if (move === "hatching") p.x += key(t % 1.3, [0, 0], [0.5, 1], [1, 1], [1.2, 0]) * (1 + Math.min(1, t / HATCH)) * sin(t, 2.5)
   else if (move === "ready") { const s = t % 2.6, k = key(s, [0, 0], [1.2, 0.4], [1.7, 1], [2.1, 0]); p.x += k * (Math.floor(t * 14) % 2 ? 1 : -1) * 0.8; p.sy += -1.6 * k + 1.2 * spring(s - 2.05, 2, 5); swing(p, name, 1.4 * k * sin(t, 7), -1.5 * k); p.power = k > 0.6 ? 1 : 0 }
   return p
 }
 
 /** The posed drawing: rows of letters, with the feet on row N - PAD - 1. A shell does not bend: the whole egg rocks. */
-function posed(c: Form, p: Pose, t: number, hurt = false): Grid {
+function posed(c: Form, p: Pose, t: number, hurt = false, cracks = 0): Grid {
   let g = alive(c.name, c.lit, t, p.power)
-  const { rig } = c, egg = !c.stage
+  const { rig } = c, egg = !c.stage, own = p.trick !== undefined && MYTHS[c.name]
+  if (own && own.show) { const b = brush(c, g); own.show(b, p.trick!); g = b.n }
+  if (egg) for (const [x, y] of CRACKS.slice(0, cracks)) g[y + PAD][x + PAD] = "c"
   if (rig.pupil && !p.shut) g = slide(g, rig.pupil, Math.round(p.look))
-  if (p.shut) g = shut(g, c.eyes)
-  if (hurt) { const m = Math.round(c.mid) + PAD, y = g.findIndex((row) => row[m] !== ".") - 1; g = g.map((row) => row.slice()); PLASTER.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== ".") g[y + j][m - 3 + i] = ch })) } // on the forehead
-  for (const [n, part] of Object.entries(rig.parts)) if (p.parts[n]) g = moved(g, part, rig.ears?.includes(n) ? [clamp(p.parts[n][0], -1, 1), clamp(p.parts[n][1], -1, 1)] : p.parts[n]) // further, an ear comes off
+  if (p.shut && !(own && own.show)) g = shut(g, c.eyes) // a trick that redraws it may have moved its eyes
+  if (hurt) { const m = Math.round(c.mid) + PAD, y = g.findIndex((row) => row[m] !== ".") - 1; g = g.map((row) => row.slice()); PLASTER.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== "." && y >= 0) g[y + j][m - 3 + i] = ch })) } // on the forehead, unless its trick hides it
+  for (const [n, part] of Object.entries(rig.parts)) if (p.parts[n]) g = moved(g, part, rig.ears?.includes(n) && !own ? [clamp(p.parts[n][0], -1, 1), clamp(p.parts[n][1], -1, 1)] : p.parts[n]) // further, an ear comes off
   // It crouches and stretches by whole rows, where they are missed least: the rest of it stays as it was drawn
   const n = egg ? 0 : clamp(Math.round(p.sy * clamp(c.high / 27, 0.55, 1.1)), -c.seams.length, c.seams.length), at = c.seams.slice(0, Math.abs(n)), foot = N - PAD, cx = c.mid + PAD, r: Grid = []
   for (let y = foot - 1; y >= 0 && r.length < foot; y--) { const here = at.includes(y); if (!here || n > 0) r.unshift(g[y]); if (here && n > 0) r.unshift(g[y]) }
@@ -287,7 +507,7 @@ function trick(put: Put, t: number, x: number, floor: number, c: Form, behind: b
   if (name === "Anvilhorn") hits([0.9, 1.5, 2.1], 27, 22, 8); if (name === "Runesmith") hits([0.9, 1.5, 2.1], 30, 40, 8); if (name === "Forgehulk") { hits([0.78, 1.28, 1.78, 2.28], 10, 43, 5); hits([0.78, 1.28, 1.78, 2.28], 34, 43, 5) }
   if (name === "Worldwright") hits([1], 33, 34, 12)
   if (name === "Eonwyrm" && t > 1 && t < 2.2) for (let i = 0; i < 12; i++) { const q = (t * 2.4 + i / 12) % 1; spark(put, ...at(37 + q * 5, 22 + q * 10 * (hash(i, 3) - 0.1)), q, 1) }
-  if (["Mapmoth", "Omenwing", "Panoptyr", "Archivore", "Vaultback", "Tricrown", "Nib", "Bookworm", "Periscrawl"].includes(name) && on) for (let i = 0; i < 9; i++) { const q = (t * 0.9 + hash(i, 4)) % 1; spark(put, ...at(c.left - 1 + hash(i, 5) * (c.wide + 2), 43 - q * (c.high + 2)), 0.2 + q * 0.8, i % 3 ? 1 : 2) }
+  if ((["Mapmoth", "Omenwing", "Panoptyr", "Archivore", "Vaultback", "Tricrown", "Nib", "Bookworm", "Periscrawl"].includes(name) || c.rig.trick || MYTHS[name]) && on) for (let i = 0; i < 9; i++) { const q = (t * 0.9 + hash(i, 4)) % 1; spark(put, ...at(c.left - 1 + hash(i, 5) * (c.wide + 2), 43 - q * (c.high + 2)), 0.2 + q * 0.8, i % 3 ? 1 : 2) }
 }
 function signs(put: Put, move: Move, t: number, x: number, floor: number, c: Form) { // beside it when there is room, else in the upper corner
   const free = W - 1 - Math.round(x + c.wide / 2), beside = (w: number) => (free >= w ? [W - w - 1, floor] : null)
@@ -300,6 +520,7 @@ function signs(put: Put, move: Move, t: number, x: number, floor: number, c: For
   else if (move === "Keeper") { const b = beside(9), y = (b ? floor : 9) - 7, n = (t * 5) % 18; stamp(put, S.page, W - 9, y); for (let i = 0; i < 3; i++) stamp(put, ["b".repeat(Math.round(clamp(n - i * 5, 0, 5)))], W - 8, y + 2 + i); const l = Math.min(2, Math.floor(n / 5)); if (n < 15) stamp(put, ["  c", " c ", "c  "], Math.round(W - 8 + (n % 5)), y - 1 + l) }
   else if (move === "eat") { const bar = "cbb".repeat(Math.max(0, 3 - Math.floor(t / 1.2))), edge = "c".repeat(bar.length); if (bar) stamp(put, [edge + "c", bar + "c", bar + "c", edge + "c"], W - 11, beside(10) ? floor - 5 : 2) }
   else if (move === "happy") for (let i = 0; i < 7; i++) { const q = (t * 0.55 + hash(i, 8)) % 1; spark(put, x + (hash(i, 9) - 0.5) * (c.wide + 6), floor - 4 - q * (c.high + 4), q, i % 2 ? 1 : 2) }
+  else if (move === "hatching") for (let i = 0; i < 3; i++) { const q = (t * 1.2 + i / 3) % 1, from = CRACKS[cracked(t - q / 1.2) - 1]; if (from) spark(put, x - c.mid + from[0] + (i - 1) * 4 * q, floor - 44 + from[1] + 10 * q * q, q) } // from the crack that was the newest when it broke off
   else if (move === "ready") for (let i = 0; i < 10; i++) { const q = (t * 0.45 + hash(i, 12)) % 1, a = hash(i, 13) * TAU + q * 2; spark(put, x + Math.cos(a) * (c.wide / 2 + 2) * (0.75 + 0.25 * q), floor - q * (c.high + 5), 0.15 + q * 0.85, i % 4 ? 1 : 2) }
 }
 
@@ -348,12 +569,12 @@ export function createTank(seed = 1, still = false) {
       if (q < 0.9) { put(sx, sy, mix(0x59605a, 0x2a302a, q)); if (q > 0.3) put(sx + 1, sy, mix(0x4c534d, 0x2a302a, q)) }
     }
     if (move === "special") trick(put, s, cx, floor, c, true)
-    const g = posed(c, p, t, hurt), top = g.findIndex((row) => row.some((ch) => ch !== ".")), up = Math.min(Math.round(p.up), top - (N - PAD) + floor), shadow = c.wide * 0.52 * (1 - clamp(p.up / 16, 0, 0.6))
+    const g = posed(c, p, t, hurt, move === "hatching" ? (still ? CRACKS.length : cracked(s)) : 0), top = g.findIndex((row) => row.some((ch) => ch !== ".")), up = Math.min(Math.round(p.up), top - (N - PAD) + floor), shadow = c.wide * 0.52 * (1 - clamp(p.up / 16, 0, 0.6))
     for (let x = Math.ceil(cx - shadow); x <= cx + shadow; x++) { put(x, floor - 1, 0x111411, 0.62); if (Math.abs(x - cx) < shadow * 0.8) put(x, floor, 0x111411, 0.62) }
     const ox = Math.round(art) - PAD
     let l = W, r = 0
     for (const row of g) for (let x = 0; x < N; x++) if (row[x] !== ".") { l = Math.min(l, x + ox); r = Math.max(r, x + ox) }
-    const fix = l < 0 ? -l : r > W - 1 ? W - 1 - r : 0 // never through the glass
+    const fix = p.out ? 0 : l < 0 ? -l : r > W - 1 ? W - 1 - r : 0 // never through the glass
     g.forEach((row, y) => row.forEach((ch, x) => { if (ch !== ".") put(x + ox + fix, y - (N - PAD) + floor - up, PAINT[ch]) }))
     front(put, h, t, seed, move === "special" || move === "happy" || move === "waiting" ? 0.8 * sin(t, 1.6) : 0)
     signs(put, move, s, move === "Scout" || move === "Maker" ? cx - p.x : cx, floor, c)
@@ -377,7 +598,7 @@ export function createTank(seed = 1, still = false) {
     if (t > E.charge && t < E.ball) for (let i = 0; i < 3; i++) { const q = (t * 0.7 + i / 3) % 1, y = floor - q * (floor - 2), rx = 15 - 5 * q; for (let k = 0; k < 44; k++) { const an = (k / 44) * TAU; if (Math.sin(an) > -0.2) put(mid + Math.cos(an) * rx, y + Math.sin(an) * 2, GLOW, 0.75 * Math.sin(q * Math.PI)) } }
     if (t < E.melt) { // it crouches, trembles harder and harder, and light climbs up its body
       const p = blend(living(a.name, t), poseOf(a.name, "ready", 1.5, seed, 0), clamp(t / 1.6, 0, 1)), amp = key(t, [0, 0], [E.melt, 1.6]); p.x = Math.round(amp * sin(t, 5.5)); p.sy = -1.5 * clamp(t, 0, 1); p.up = key(t, [1.4, 0], [E.melt, 2]); p.shut = t > 0.5 ? 1 : 0; p.look = 0; p.face = 1
-      const g = posed(a, p, t), rise = key(t, [1.1, -2], [E.melt, a.high + 3]), ox = Math.round(mid - a.mid + p.x) - PAD
+      const g = posed(a, p, t, false, CRACKS.length), rise = key(t, [1.1, -2], [E.melt, a.high + 3]), ox = Math.round(mid - a.mid + p.x) - PAD
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const ch = g[y][x]; if (ch === ".") continue; const d = N - PAD - 1 - y, k = clamp((rise - d) / 3, 0, 1); put(x + ox, y - (N - PAD) + floor - Math.round(p.up), mix(PAINT[ch], GLOW, k)) }
     } else if (t < E.ball) { // one body of light flows from the old shape into the new one, then draws itself together
       const k = ease((t - E.melt) / (E.morph - E.melt)), k2 = clamp(k + 0.16 * sin(t, 1.1) * Math.sin(k * Math.PI), 0, 1), ball = into((t - E.morph) / (E.ball - E.morph)), swell = 0.9 * sin(t, 1.4) + 0.5

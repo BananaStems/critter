@@ -4,6 +4,7 @@ import hashlib, ipaddress, os, re, shutil, stat
 KIT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 DATA = os.path.expanduser("~/Library/Application Support/critter")
 PROXY_LOGIN = os.path.join(DATA, "proxy-login")  # the sandbox hides it from the agent
+SWITCHES = os.path.join(DATA, "switches")  # Tor and the proxy, one file for each project. Hidden from the agent too
 OWN = {"brain", "output", ".sessions"}  # the project's own folders: a source never merges into them
 BEFORE = os.path.join(DATA, "before-no-sandbox.json")  # critter's files as they were before a session without the sandbox
 UNCHECKED = {"projects", "brain", "work", "models", ".sessions", ".superpowers", ".impeccable"}  # what sandboxed sessions and dev tools write, and the model
@@ -249,6 +250,24 @@ def net_name(tor, proxy):
     return ("tor-proxy" if tor else "proxy") if proxy else "tor" if tor else "open"
 
 
+def saved_switches(name):
+    """(net, chat list) this project was left with; "" for the list of that net. Both switches are off without a file, or with a damaged one."""
+    try:
+        with open(os.path.join(SWITCHES, name), encoding="ascii") as f:
+            m = re.fullmatch(r"(open|tor|proxy|tor-proxy) (|open|tor|proxy|tor-proxy)", f.read(30))
+    except (OSError, UnicodeDecodeError):
+        m = None
+    return (m[1], m[2]) if m else ("open", "")
+
+
+def save_switches(name, net, chats):
+    os.makedirs(SWITCHES, 0o700, exist_ok=True)
+    new = os.path.join(SWITCHES, "." + name)  # no project's name begins with a dot
+    with open(new, "w", encoding="ascii") as f:
+        f.write(f"{net} {chats}")
+    os.replace(new, os.path.join(SWITCHES, name))
+
+
 def grid(cols, rows):
     """(tanks in a row, rows of tanks) that fit beside the pre-flight, under the logo and above the keys."""
     small = cols < SMALL
@@ -257,7 +276,7 @@ def grid(cols, rows):
 
 class State:
     def __init__(self, projects):
-        self.projects, self.tor, self.proxy, self.perf, self.selected = list(projects), False, False, False, 0  # selected: the "New project" tank comes after the last one
+        self.projects, self.perf, self.selected = list(projects), False, 0  # selected: the "New project" tank comes after the last one
         self.sandbox = True  # off: for the next opening only. Tor, the proxy and the chat lists then do not count, but stay as they are for after it
         self.across, self.top, self.chosen = 1, 0, (0, -99)  # as last drawn: tanks in a row, the first row on screen, and the chosen tank with the picture it was chosen at
         self.info, self.still = {}, False  # what the screen shows of each project (ui.learn); Reduce Motion is on
@@ -267,7 +286,40 @@ class State:
         self.shown = set()  # the proxy routes whose page has been read
         self.history, self.offered = [], False  # the versions up to this one; the update has been offered
         self.proxy_left = []  # proxies on this Mac that the user chose to keep on in this run
-        self.lists = {}  # also for the whole run: the chat list (a net name) a project keeps after a switch in a chat, until one in another project
+        self.nets, self.lists = {}, {}  # by project: its two switches (a net name), and the chat list (also one) it keeps after a switch in a chat
+        self.saved, self.disk = {}, {}  # both, as this window saved them last, and as they were on disk when it last looked
+
+    @property
+    def tor(self):
+        """The switches of the chosen project."""
+        return "tor" in self.nets.get(self.name, "")
+
+    @tor.setter
+    def tor(self, on):
+        self.nets[self.name] = net_name(on, self.proxy)
+
+    @property
+    def proxy(self):
+        return "proxy" in self.nets.get(self.name, "")
+
+    @proxy.setter
+    def proxy(self, on):
+        self.nets[self.name] = net_name(self.tor, on)
+
+    def recall(self, names):
+        """The switches these projects were left with, also by another window since. Without such a change this window's own stay, saved or not."""
+        for n in names:
+            if (now := saved_switches(n)) != self.disk.get(n):
+                self.nets[n], self.lists[n] = self.saved[n] = self.disk[n] = now
+
+    def save(self):
+        """OSError: they are not on disk, and it is not tried again until the next change."""
+        n = self.name
+        now = self.nets.get(n, "open"), self.lists.get(n, "")
+        if n and now != self.saved.get(n, ("open", "")):
+            self.saved[n] = now
+            save_switches(n, *now)
+            self.disk[n] = now
 
     @property
     def net(self):
@@ -303,7 +355,7 @@ class State:
         elif key == "t":
             self.tor = not (self.sandbox and self.tor)
             self.sandbox = True
-            self.lists.clear()  # back to the list of the mode chosen
+            self.lists.pop(self.name, None)  # back to the list of the mode chosen
         elif key == "x":
             return "proxy"  # the launcher's to do: it may have to ask for the login first
         elif key == "k":
