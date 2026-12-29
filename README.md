@@ -24,7 +24,7 @@ You need a Mac with Apple Silicon (M1 or later), 16 GB of memory or more, and ma
 | 24 GB | the same, in a smaller version | 25 GB | 35 GB |
 | 16 or 18 GB | Ornith 1.5 9B Heretic | 6 GB | 15 GB |
 
-critter is made for 32 GB. With less it makes more mistakes and sums up long chats sooner. The two smaller models are new here and untested: we have not run them in critter yet.
+critter is made for 32 GB. With less it makes more mistakes and sums up long chats sooner. Both smaller models passed our tests in critter on a 36 GB Mac, but have not run on a real 16 or 24 GB Mac yet. They fill most of the memory there, so close other big apps first.
 
 **With [Homebrew](https://brew.sh):**
 
